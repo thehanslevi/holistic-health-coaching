@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NextRequest, NextResponse } from "next/server";
 import { checkAuth, errorResponse } from "@/lib/auth";
+import { fetchMemoryNotes, memoryBlock } from "@/lib/coach-context";
 import { formatLogAsText } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
@@ -55,13 +56,14 @@ export async function GET(req: NextRequest) {
     }
 
     const logsText = logs.map((l) => formatLogAsText(l)).join("\n\n");
+    const mem = memoryBlock(await fetchMemoryNotes(db));
 
     const response = await client.messages.create({
       model: "claude-sonnet-4-6",
       max_tokens: 700,
       system: [
         { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-        { type: "text", text: `WEEK UNDER REVIEW (Mon ${week} onward):\n\n${logsText}` },
+        { type: "text", text: `${mem}WEEK UNDER REVIEW (Mon ${week} onward):\n\n${logsText}` },
       ],
       messages: [
         {

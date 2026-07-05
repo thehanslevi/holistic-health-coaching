@@ -22,14 +22,20 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "HRL",
-  description: "Personal training and coaching",
+  description: "Training, recovery, and coaching.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black",
+    title: "HRL",
+  },
 };
 
 export const viewport = {
-  themeColor: "#0c0e12",
+  themeColor: "#0a0a0a",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
+  viewportFit: "cover" as const,
 };
 
 export default function RootLayout({

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client";
 import { featuredLift, weekDayHits } from "@/lib/analytics";
 import {
-  OPEN_ITEMS,
   PHASE_DATES,
   SESSIONS,
   WEEKLY_SCHEDULE,
@@ -12,7 +11,7 @@ import {
   todayISO,
 } from "@/lib/program";
 import { isRunLog, type Checkin, type Readiness } from "@/lib/types";
-import { Button, Dots, SectionLabel } from "@/components/ui";
+import { Button, Dots } from "@/components/ui";
 import { useApp } from "@/components/AppShell";
 
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -48,7 +47,6 @@ export default function TodayView() {
   const [checkin, setCheckin] = useState<Checkin | null | undefined>(undefined);
   const [brief, setBrief] = useState<string | null>(null);
   const [briefLoading, setBriefLoading] = useState(false);
-  const [openItemsShown, setOpenItemsShown] = useState(false);
 
   const now = new Date();
   const today = todayISO();
@@ -288,27 +286,7 @@ export default function TodayView() {
         </Button>
       </div>
 
-      {/* Open items */}
-      <div className="mt-7 border-t border-line pt-4">
-        <button
-          onClick={() => setOpenItemsShown((s) => !s)}
-          className="w-full flex items-center justify-between cursor-pointer"
-        >
-          <SectionLabel>Open items · {OPEN_ITEMS.length}</SectionLabel>
-          <span className="text-faint text-xs mb-2">{openItemsShown ? "▴" : "▾"}</span>
-        </button>
-        {openItemsShown && (
-          <div className="space-y-3 mt-1">
-            {OPEN_ITEMS.map((item) => (
-              <div key={item.title}>
-                <div className="text-[13px] font-semibold text-ink">{item.title}</div>
-                <div className="text-xs text-muted leading-relaxed">{item.detail}</div>
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="label !text-[9px] mt-4">{PHASE_DATES}</div>
-      </div>
+      <div className="label !text-[9px] mt-8 pt-4 border-t border-line">{PHASE_DATES}</div>
     </div>
   );
 }

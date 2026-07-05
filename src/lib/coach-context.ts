@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { formatLogAsText } from "@/lib/format";
 import { runTraffic } from "@/lib/program";
 import { supabase } from "@/lib/supabase";
@@ -17,6 +18,24 @@ function daysAgoISO(n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+// Durable memory notes the coach has accumulated. Shared by chat, brief, review.
+export async function fetchMemoryNotes(db: SupabaseClient): Promise<string[]> {
+  const { data } = await db
+    .from("hrl_memory")
+    .select("content")
+    .order("created_at", { ascending: true });
+  return (data ?? []).map((r) => r.content as string);
+}
+
+export function memoryBlock(notes: string[]): string {
+  if (!notes.length) return "";
+  return [
+    "PERSISTENT MEMORY — durable facts you have saved about Hannah across past conversations. Treat as current unless something in this session contradicts it.",
+    ...notes.map((n) => `- ${n}`),
+    "",
+  ].join("\n");
+}
+
 // Assembles the dynamic context block the coach sees on every message.
 // Lives in a second, UNCACHED system block so the cached SYSTEM_PROMPT
 // prefix stays byte-identical across requests.
@@ -27,7 +46,7 @@ export async function buildCoachContext(): Promise<{
   const since = daysAgoISO(WINDOW_DAYS);
   const db = supabase();
 
-  const [logsRes, checkinRes] = await Promise.all([
+  const [logsRes, checkinRes, memory] = await Promise.all([
     db
       .from("hrl_logs")
       .select("*")
@@ -36,6 +55,7 @@ export async function buildCoachContext(): Promise<{
       .order("created_at", { ascending: false })
       .limit(40),
     db.from("hrl_checkins").select("*").order("date", { ascending: false }).limit(1),
+    fetchMemoryNotes(db),
   ]);
   if (logsRes.error) throw new Error(logsRes.error.message);
 
@@ -79,8 +99,9 @@ export async function buildCoachContext(): Promise<{
     lines.push("", "No logs in the window yet.");
   }
 
+  const mem = memoryBlock(memory);
   return {
-    block: lines.join("\n"),
+    block: mem ? `${mem}\n${lines.join("\n")}` : lines.join("\n"),
     summary: {
       sessionCount,
       runStatus: traffic?.light ?? null,

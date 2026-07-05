@@ -29,6 +29,104 @@ const QUICK_PROMPTS = [
   "What should I eat around training today?",
 ];
 
+type MemoryNote = { id: string; content: string; source: "coach" | "manual" };
+
+function MemoryPanel() {
+  const [notes, setNotes] = useState<MemoryNote[]>([]);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [adding, setAdding] = useState(false);
+
+  const load = useCallback(() => {
+    api<MemoryNote[]>("/api/memory")
+      .then(setNotes)
+      .catch(() => {});
+  }, []);
+
+  useEffect(load, [load]);
+
+  const add = async () => {
+    const content = draft.trim();
+    if (!content || adding) return;
+    setAdding(true);
+    try {
+      const note = await api<MemoryNote>("/api/memory", {
+        method: "POST",
+        body: JSON.stringify({ content }),
+      });
+      setNotes((n) => [...n, note]);
+      setDraft("");
+    } catch {
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const remove = async (id: string) => {
+    setNotes((n) => n.filter((x) => x.id !== id));
+    try {
+      await api(`/api/memory/${id}`, { method: "DELETE" });
+    } catch {
+      load();
+    }
+  };
+
+  return (
+    <div className="border border-line mb-4">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="w-full flex items-center justify-between px-3.5 py-3 cursor-pointer"
+      >
+        <span className="label !text-accent">Coach remembers · {notes.length}</span>
+        <span className="text-faint text-xs">{open ? "▴" : "▾"}</span>
+      </button>
+      {open && (
+        <div className="px-3.5 pb-3.5 border-t border-line pt-3">
+          {notes.length === 0 ? (
+            <div className="text-xs text-faint mb-3">
+              Nothing yet. The coach saves durable facts as you talk — or pin one below.
+            </div>
+          ) : (
+            <div className="space-y-2 mb-3">
+              {notes.map((note) => (
+                <div key={note.id} className="flex items-start gap-2">
+                  <span
+                    className={`mt-1 w-1.5 h-1.5 shrink-0 ${
+                      note.source === "manual" ? "bg-accent" : "bg-line-strong"
+                    }`}
+                  />
+                  <span className="flex-1 text-[13px] text-muted leading-snug">
+                    {note.content}
+                  </span>
+                  <button
+                    onClick={() => remove(note.id)}
+                    aria-label="Forget this"
+                    className="text-faint hover:text-stop text-xs cursor-pointer shrink-0"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex gap-2">
+            <input
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && add()}
+              placeholder="Pin something for the coach to remember"
+              className={`${inputClass} !py-2 text-[13px]`}
+            />
+            <Button size="sm" variant="secondary" onClick={add} disabled={adding || !draft.trim()}>
+              Pin
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Markdown({ content }: { content: string }) {
   return (
     <div className="coach-md text-sm leading-relaxed [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:mb-2 [&_ul]:pl-4 [&_ul]:list-disc [&_ol]:mb-2 [&_ol]:pl-4 [&_ol]:list-decimal [&_li]:mb-0.5 [&_strong]:text-ink [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-bold [&_h1]:mb-1.5 [&_h2]:mb-1.5 [&_h3]:mb-1 [&_table]:w-full [&_table]:text-xs [&_table]:my-2 [&_th]:text-left [&_th]:border-b [&_th]:border-line-strong [&_th]:py-1 [&_td]:py-1 [&_td]:border-b [&_td]:border-line [&_code]:num [&_code]:text-[12px] [&_code]:bg-surface-3 [&_code]:px-1">
@@ -153,6 +251,19 @@ export default function CoachView() {
         setMessages([...base, { role: "assistant", content: current }]);
       }
       loadConversations();
+
+      // Fire-and-forget: let the coach consolidate what's worth remembering
+      const captureConv = newConvId ?? convId;
+      if (captureConv) {
+        void fetch("/api/memory/capture", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${getPasscode() ?? ""}`,
+          },
+          body: JSON.stringify({ conversationId: captureConv }),
+        }).catch(() => {});
+      }
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") {
         // Stop pressed — keep the partial text already rendered
@@ -198,6 +309,8 @@ export default function CoachView() {
             New +
           </Button>
         </div>
+
+        <MemoryPanel />
 
         {conversations.length === 0 ? (
           <EmptyState
