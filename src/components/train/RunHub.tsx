@@ -160,7 +160,7 @@ export default function RunHub({ onClose }: { onClose: () => void }) {
           ))}
           <button
             onClick={() => setShowStiff((s) => !s)}
-            className="w-full mt-1 p-3 rounded-xl bg-hold/10 border border-hold/25 text-hold text-[13px] font-semibold cursor-pointer"
+            className="w-full mt-1 p-3 bg-hold/10 border border-hold/25 text-hold text-[13px] font-semibold cursor-pointer"
           >
             {showStiff ? "Hide" : "Ankle feels stiff? Tap here"}
           </button>
@@ -182,7 +182,7 @@ export default function RunHub({ onClose }: { onClose: () => void }) {
       {tab === "log" && (
         <div>
           <Converter />
-          <div className="p-3 rounded-xl bg-hold/10 border border-hold/25 text-hold text-xs mb-3">
+          <div className="p-3 bg-hold/10 border border-hold/25 text-hold text-xs mb-3">
             Log AM responses the morning AFTER the run. Next-morning readings drive the traffic light.
           </div>
           {RUN_FIELDS.map((f) => (

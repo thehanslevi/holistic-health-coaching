@@ -2,17 +2,19 @@
 
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
+// Broadcast UI kit: square edges, condensed uppercase, volt accent.
+
 // ─── Button ───────────────────────────────────────────────────────────────────
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
 const BUTTON_STYLES: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent text-accent-ink font-semibold hover:brightness-110 disabled:bg-surface-3 disabled:text-faint",
+    "bg-accent text-accent-ink hover:brightness-110 disabled:bg-surface-3 disabled:text-faint",
   secondary:
-    "bg-surface-2 text-ink border border-line-strong hover:bg-surface-3 disabled:text-faint",
-  ghost: "bg-transparent text-muted hover:text-ink hover:bg-surface-2",
-  danger: "bg-stop/15 text-stop border border-stop/30 hover:bg-stop/25",
+    "bg-transparent text-ink border border-line-strong hover:border-accent hover:text-accent disabled:text-faint disabled:hover:border-line-strong",
+  ghost: "bg-transparent text-faint hover:text-ink",
+  danger: "bg-transparent text-stop border border-stop/40 hover:bg-stop/10",
 };
 
 export function Button({
@@ -25,19 +27,19 @@ export function Button({
   size?: "sm" | "md" | "lg";
 }) {
   const sizes = {
-    sm: "text-xs px-3 py-1.5 rounded-lg",
-    md: "text-sm px-4 py-2.5 rounded-xl",
-    lg: "text-[15px] px-5 py-3.5 rounded-xl w-full",
+    sm: "text-[12px] px-3 py-1.5 tracking-[0.08em]",
+    md: "text-[14px] px-4 py-2.5 tracking-[0.08em]",
+    lg: "text-[17px] px-5 py-3.5 w-full tracking-[0.1em]",
   };
   return (
     <button
-      className={`${BUTTON_STYLES[variant]} ${sizes[size]} transition-colors disabled:cursor-default cursor-pointer ${className}`}
+      className={`display ${BUTTON_STYLES[variant]} ${sizes[size]} transition-colors disabled:cursor-default cursor-pointer ${className}`}
       {...props}
     />
   );
 }
 
-// ─── Card ─────────────────────────────────────────────────────────────────────
+// ─── Card / Tile ──────────────────────────────────────────────────────────────
 
 export function Card({
   children,
@@ -51,9 +53,47 @@ export function Card({
   return (
     <div
       onClick={onClick}
-      className={`bg-surface border border-line rounded-2xl ${onClick ? "cursor-pointer hover:border-line-strong transition-colors" : ""} ${className}`}
+      className={`bg-surface border border-line ${onClick ? "cursor-pointer hover:border-line-strong transition-colors" : ""} ${className}`}
     >
       {children}
+    </div>
+  );
+}
+
+/** Seamed grid of stat tiles (1px gap over border color, like a broadcast board) */
+export function TileGrid({
+  children,
+  cols = 3,
+  className = "",
+}: {
+  children: ReactNode;
+  cols?: 2 | 3;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`grid gap-px bg-line border border-line ${cols === 3 ? "grid-cols-3" : "grid-cols-2"} ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function Tile({
+  value,
+  label,
+  accent = false,
+}: {
+  value: ReactNode;
+  label: string;
+  accent?: boolean;
+}) {
+  return (
+    <div className="bg-surface p-3">
+      <div className={`stat-num text-[26px] ${accent ? "text-accent" : "text-ink"}`}>
+        {value}
+      </div>
+      <div className="label mt-1.5">{label}</div>
     </div>
   );
 }
@@ -61,11 +101,7 @@ export function Card({
 // ─── Section label ────────────────────────────────────────────────────────────
 
 export function SectionLabel({ children }: { children: ReactNode }) {
-  return (
-    <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-faint mb-2">
-      {children}
-    </div>
-  );
+  return <div className="label mb-2">{children}</div>;
 }
 
 // ─── Chip ─────────────────────────────────────────────────────────────────────
@@ -78,15 +114,15 @@ export function Chip({
   tone?: "neutral" | "accent" | "go" | "hold" | "stop";
 }) {
   const tones = {
-    neutral: "bg-surface-2 text-muted border-line",
-    accent: "bg-accent/10 text-accent border-accent/25",
-    go: "bg-go/10 text-go border-go/25",
-    hold: "bg-hold/10 text-hold border-hold/25",
-    stop: "bg-stop/10 text-stop border-stop/25",
+    neutral: "text-muted border-line-strong",
+    accent: "text-accent border-accent/50",
+    go: "text-go border-go/50",
+    hold: "text-hold border-hold/50",
+    stop: "text-stop border-stop/50",
   };
   return (
     <span
-      className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border ${tones[tone]}`}
+      className={`display inline-flex items-center gap-1.5 text-[11px] tracking-[0.1em] px-2 py-0.5 border ${tones[tone]}`}
     >
       {children}
     </span>
@@ -108,7 +144,7 @@ export function TrafficLight({ light, label }: { light: Light; label?: string })
   return (
     <Chip tone={meta.tone}>
       <span
-        className={`w-1.5 h-1.5 rounded-full ${
+        className={`w-1.5 h-1.5 ${
           light === "green" ? "bg-go" : light === "yellow" ? "bg-hold" : "bg-stop"
         }`}
       />
@@ -117,23 +153,19 @@ export function TrafficLight({ light, label }: { light: Light; label?: string })
   );
 }
 
-// ─── Stat ─────────────────────────────────────────────────────────────────────
+// ─── Delta ────────────────────────────────────────────────────────────────────
 
-export function Stat({
-  value,
-  label,
-  sub,
-}: {
-  value: ReactNode;
-  label: string;
-  sub?: string;
-}) {
+export function Delta({ value, unit = "" }: { value: number; unit?: string }) {
+  if (!value) return <span className="text-faint text-[11px]">—</span>;
+  const up = value > 0;
   return (
-    <div>
-      <div className="num text-2xl font-semibold text-ink leading-none">{value}</div>
-      <div className="text-[11px] text-muted mt-1.5">{label}</div>
-      {sub && <div className="text-[11px] text-faint">{sub}</div>}
-    </div>
+    <span
+      className={`display text-[12px] tracking-[0.04em] ${up ? "text-accent" : "text-stop"}`}
+    >
+      {up ? "↗" : "↘"} {up ? "+" : ""}
+      {Math.round(value * 10) / 10}
+      {unit}
+    </span>
   );
 }
 
@@ -149,15 +181,17 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div className="flex bg-surface-2 border border-line rounded-xl p-1 gap-1">
-      {options.map((o) => (
+    <div className="flex border border-line">
+      {options.map((o, i) => (
         <button
           key={o.value}
           onClick={() => onChange(o.value)}
-          className={`flex-1 text-[13px] py-1.5 rounded-lg transition-colors cursor-pointer ${
+          className={`display flex-1 text-[13px] tracking-[0.1em] py-2 transition-colors cursor-pointer ${
+            i > 0 ? "border-l border-line" : ""
+          } ${
             value === o.value
-              ? "bg-surface-3 text-ink font-semibold"
-              : "text-muted hover:text-ink"
+              ? "bg-accent text-accent-ink"
+              : "text-faint hover:text-ink"
           }`}
         >
           {o.label}
@@ -170,7 +204,7 @@ export function Segmented<T extends string>({
 // ─── Form primitives ──────────────────────────────────────────────────────────
 
 export const inputClass =
-  "w-full bg-surface-2 border border-line rounded-xl px-3.5 py-2.5 text-sm text-ink outline-none focus:border-accent-dim transition-colors";
+  "w-full bg-surface border border-line-strong px-3.5 py-2.5 text-sm text-ink outline-none focus:border-accent transition-colors";
 
 export function Field({
   label,
@@ -183,7 +217,7 @@ export function Field({
 }) {
   return (
     <label className={`block ${className}`}>
-      <span className="block text-xs text-muted mb-1.5">{label}</span>
+      <span className="label block mb-1.5">{label}</span>
       {children}
     </label>
   );
@@ -209,15 +243,13 @@ export function CheckRow({
   return (
     <div
       onClick={onToggle}
-      className={`flex gap-3 items-start p-3 rounded-xl border cursor-pointer transition-colors mb-2 ${
-        checked
-          ? "bg-go/5 border-go/25"
-          : "bg-surface border-line hover:border-line-strong"
+      className={`flex gap-3 items-start p-3 border cursor-pointer transition-colors mb-2 ${
+        checked ? "border-accent/60 bg-accent/5" : "bg-surface border-line hover:border-line-strong"
       }`}
     >
       <div
-        className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5 ${
-          checked ? "bg-go text-bg" : "bg-surface-3 text-muted"
+        className={`display w-6 h-6 flex items-center justify-center text-[13px] shrink-0 mt-0.5 ${
+          checked ? "bg-accent text-accent-ink" : "bg-surface-3 text-faint"
         }`}
       >
         {checked ? "✓" : (index ?? "")}
@@ -233,7 +265,7 @@ export function CheckRow({
   );
 }
 
-// ─── Screen header (for sub-screens with back nav) ────────────────────────────
+// ─── Screen header ────────────────────────────────────────────────────────────
 
 export function ScreenHeader({
   title,
@@ -252,13 +284,13 @@ export function ScreenHeader({
         <button
           onClick={onBack}
           aria-label="Back"
-          className="w-9 h-9 rounded-xl bg-surface-2 border border-line text-muted hover:text-ink flex items-center justify-center cursor-pointer shrink-0"
+          className="w-9 h-9 border border-line-strong text-muted hover:text-accent hover:border-accent flex items-center justify-center cursor-pointer shrink-0 transition-colors"
         >
           ←
         </button>
       )}
       <div className="flex-1 min-w-0">
-        <h1 className="text-lg font-bold text-ink leading-tight truncate">{title}</h1>
+        <h1 className="display text-[22px] text-ink truncate">{title}</h1>
         {subtitle && <div className="text-xs text-muted mt-0.5">{subtitle}</div>}
       </div>
       {right}
@@ -270,9 +302,9 @@ export function ScreenHeader({
 
 export function EmptyState({ title, hint }: { title: string; hint?: string }) {
   return (
-    <div className="text-center py-12">
-      <div className="text-sm text-muted">{title}</div>
-      {hint && <div className="text-xs text-faint mt-1">{hint}</div>}
+    <div className="text-center py-12 border border-dashed border-line">
+      <div className="display text-[15px] tracking-[0.06em] text-muted">{title}</div>
+      {hint && <div className="text-xs text-faint mt-1.5">{hint}</div>}
     </div>
   );
 }
@@ -285,7 +317,7 @@ export function Dots() {
       {[0, 1, 2].map((i) => (
         <span
           key={i}
-          className="w-1.5 h-1.5 rounded-full bg-muted pulse-dot"
+          className="w-1.5 h-1.5 bg-accent pulse-dot"
           style={{ animationDelay: `${i * 0.2}s` }}
         />
       ))}

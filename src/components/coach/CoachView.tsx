@@ -31,7 +31,7 @@ const QUICK_PROMPTS = [
 
 function Markdown({ content }: { content: string }) {
   return (
-    <div className="coach-md text-sm leading-relaxed [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:mb-2 [&_ul]:pl-4 [&_ul]:list-disc [&_ol]:mb-2 [&_ol]:pl-4 [&_ol]:list-decimal [&_li]:mb-0.5 [&_strong]:text-ink [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-bold [&_h1]:mb-1.5 [&_h2]:mb-1.5 [&_h3]:mb-1 [&_table]:w-full [&_table]:text-xs [&_table]:my-2 [&_th]:text-left [&_th]:border-b [&_th]:border-line-strong [&_th]:py-1 [&_td]:py-1 [&_td]:border-b [&_td]:border-line [&_code]:num [&_code]:text-[12px] [&_code]:bg-surface-3 [&_code]:px-1 [&_code]:rounded">
+    <div className="coach-md text-sm leading-relaxed [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:mb-2 [&_ul]:pl-4 [&_ul]:list-disc [&_ol]:mb-2 [&_ol]:pl-4 [&_ol]:list-decimal [&_li]:mb-0.5 [&_strong]:text-ink [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-bold [&_h1]:mb-1.5 [&_h2]:mb-1.5 [&_h3]:mb-1 [&_table]:w-full [&_table]:text-xs [&_table]:my-2 [&_th]:text-left [&_th]:border-b [&_th]:border-line-strong [&_th]:py-1 [&_td]:py-1 [&_td]:border-b [&_td]:border-line [&_code]:num [&_code]:text-[12px] [&_code]:bg-surface-3 [&_code]:px-1">
       <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
     </div>
   );
@@ -182,7 +182,7 @@ export default function CoachView() {
       <div className="px-4 pb-6 fade-up">
         <div className="py-5 flex items-center justify-between">
           <div>
-            <h1 className="text-xl font-bold text-ink">Coach</h1>
+            <h1 className="display-i text-[40px] text-ink">Coach</h1>
             <div className="text-xs text-muted mt-0.5">
               Knows your program, your logs, your constraints.
             </div>
@@ -254,7 +254,7 @@ export default function CoachView() {
                 <button
                   key={q}
                   onClick={() => send(q)}
-                  className="text-xs text-muted bg-surface border border-line rounded-full px-3.5 py-2 hover:border-accent-dim hover:text-ink cursor-pointer transition-colors"
+                  className="text-xs text-muted bg-surface border border-line px-3.5 py-2 hover:border-accent-dim hover:text-ink cursor-pointer transition-colors"
                 >
                   {q}
                 </button>
@@ -268,7 +268,7 @@ export default function CoachView() {
             className={`flex mb-3 ${m.role === "user" ? "justify-end" : "justify-start"}`}
           >
             {m.role === "user" ? (
-              <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-br-md bg-surface-3 text-ink text-sm whitespace-pre-wrap">
+              <div className="max-w-[85%] px-3.5 py-2.5 bg-surface-2 border-l-[3px] border-accent text-ink text-sm whitespace-pre-wrap">
                 {m.content}
               </div>
             ) : (

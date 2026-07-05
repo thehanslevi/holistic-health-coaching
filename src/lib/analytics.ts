@@ -122,3 +122,105 @@ export function xtrainMinutes(logs: LogRow[]): WeekPoint[] {
     .map(([week, value]) => ({ week, value }))
     .sort((a, b) => a.week.localeCompare(b.week));
 }
+
+// ─── Guided mode + Today helpers ──────────────────────────────────────────────
+
+import type { SessionLogData } from "@/lib/types";
+
+/** Most recent session log for a given session key */
+export function lastSessionLog(
+  logs: LogRow[],
+  sessionKey: string,
+): (LogRow & { data: SessionLogData }) | null {
+  for (const row of logs) {
+    if (isSessionLog(row) && row.data.sessionKey === sessionKey) return row;
+  }
+  return null;
+}
+
+/** Heaviest weight ever logged for an exercise (for PR detection) */
+export function exerciseMax(
+  logs: LogRow[],
+  exerciseId: string,
+  excludeLogId?: string,
+): number {
+  let max = 0;
+  for (const row of logs) {
+    if (!isSessionLog(row) || row.id === excludeLogId) continue;
+    for (const [key, entry] of Object.entries(row.data.sets)) {
+      if (!key.startsWith(exerciseId + "_s")) continue;
+      max = Math.max(max, Number(entry.weight) || 0);
+    }
+  }
+  return max;
+}
+
+/** Total volume (reps × lbs) of one session payload */
+export function sessionVolume(data: SessionLogData): number {
+  let vol = 0;
+  for (const entry of Object.values(data.sets)) {
+    const reps = Number(entry.reps);
+    const weight = Number(entry.weight);
+    if (reps && weight) vol += reps * weight;
+  }
+  return vol;
+}
+
+export type FeaturedLift = {
+  id: string;
+  shortName: string;
+  current: number;
+  delta: number;
+  spanWeeks: number;
+};
+
+/** The lift with the strongest recent progression — Today's headline number */
+export function featuredLift(logs: LogRow[]): FeaturedLift | null {
+  const windowStart = new Date();
+  windowStart.setDate(windowStart.getDate() - 28);
+  const since = windowStart.toISOString().slice(0, 10);
+
+  let best: FeaturedLift | null = null;
+  for (const ex of loggedExercises(logs)) {
+    const points = progression(logs, ex.id).filter((p) => p.date >= since);
+    if (points.length < 2) continue;
+    const first = points[0];
+    const last = points[points.length - 1];
+    const delta = last.value - first.value;
+    if (delta <= 0) continue;
+    const spanWeeks = Math.max(
+      1,
+      Math.round(
+        (new Date(last.date).getTime() - new Date(first.date).getTime()) /
+          (7 * 24 * 3600 * 1000),
+      ),
+    );
+    if (!best || delta > best.delta) {
+      best = {
+        id: ex.id,
+        shortName: ex.name.replace(/\s*\(.+\)$/, ""),
+        current: last.value,
+        delta,
+        spanWeeks,
+      };
+    }
+  }
+  return best;
+}
+
+/** Which weekdays (MON=0…SUN=6) of the current week have any log */
+export function weekDayHits(logs: LogRow[]): boolean[] {
+  const now = new Date();
+  const dayIdx = (now.getDay() + 6) % 7;
+  const monday = new Date(now);
+  monday.setDate(now.getDate() - dayIdx);
+  monday.setHours(0, 0, 0, 0);
+  const hits = [false, false, false, false, false, false, false];
+  for (const row of logs) {
+    const d = new Date(row.logged_at + "T12:00:00");
+    if (d < monday) continue;
+    const idx = (d.getDay() + 6) % 7;
+    hits[idx] = true;
+  }
+  return hits;
+}

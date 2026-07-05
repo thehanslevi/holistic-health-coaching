@@ -35,7 +35,7 @@ export default function SavedSummary({
           {light && <TrafficLight light={light} />}
         </div>
         {advice && <div className="text-xs text-muted mb-3">{advice}</div>}
-        <pre className="bg-surface-2 border border-line rounded-xl p-3 text-[11px] leading-relaxed text-muted whitespace-pre-wrap max-h-64 overflow-y-auto num">
+        <pre className="bg-surface-2 border border-line p-3 text-[11px] leading-relaxed text-muted whitespace-pre-wrap max-h-64 overflow-y-auto num">
           {text}
         </pre>
         <div className="flex gap-2 mt-3">

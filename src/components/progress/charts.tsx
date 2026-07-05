@@ -147,7 +147,7 @@ export function BarChart({
           return (
             <g key={d.x}>
               <rect x={cx - bw / 2} y={H - PAD.bottom - h} width={bw} height={h}
-                rx="3" fill={color} opacity="0.85" />
+                fill={color} opacity="0.85" />
               <text x={cx} y={H - 6} textAnchor="middle" fontSize="8"
                 fill="var(--text-faint)" className="num">
                 {shortDate(d.x)}

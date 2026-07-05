@@ -50,7 +50,7 @@ export default function TrainView() {
   return (
     <div className="px-4 pb-6 fade-up">
       <div className="py-5">
-        <h1 className="text-xl font-bold text-ink">Train</h1>
+        <h1 className="display-i text-[40px] text-ink">Train</h1>
         <div className="text-xs text-muted mt-0.5">
           {PHASE} · {PHASE_DATES}
         </div>
@@ -79,7 +79,7 @@ export default function TrainView() {
                   onClick={() => setScreen({ name: "session", key })}
                   className="p-3.5"
                 >
-                  <div className="num text-[11px] font-bold text-accent">{key}</div>
+                  <div className="display text-[13px] tracking-[0.06em] text-accent">{key}</div>
                   <div className="text-sm font-semibold text-ink mt-1 leading-tight">
                     {s.label}
                   </div>
@@ -92,12 +92,12 @@ export default function TrainView() {
           <SectionLabel>Endurance & recovery</SectionLabel>
           <div className="grid grid-cols-2 gap-2 mb-4">
             <Card onClick={() => setScreen({ name: "run" })} className="p-3.5">
-              <div className="num text-[11px] font-bold text-accent">RUN</div>
+              <div className="display text-[13px] tracking-[0.06em] text-accent">RUN</div>
               <div className="text-sm font-semibold text-ink mt-1">Run session</div>
               <div className="text-[11px] text-muted mt-0.5">Warm-up · log · cooldown</div>
             </Card>
             <Card onClick={() => setScreen({ name: "xtrain" })} className="p-3.5">
-              <div className="num text-[11px] font-bold text-accent">X</div>
+              <div className="display text-[13px] tracking-[0.06em] text-accent">X</div>
               <div className="text-sm font-semibold text-ink mt-1">Cross-training</div>
               <div className="text-[11px] text-muted mt-0.5">Zone 2 · swim · sauna · walk</div>
             </Card>
@@ -108,7 +108,7 @@ export default function TrainView() {
             {WEEKLY_SCHEDULE.map((d, i) => (
               <div
                 key={d.day}
-                className={`flex gap-3 items-baseline px-2.5 py-2 rounded-lg ${
+                className={`flex gap-3 items-baseline px-2.5 py-2 ${
                   i === todayIdx ? "bg-accent/10" : ""
                 }`}
               >

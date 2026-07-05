@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
+import { lastSessionLog, sessionVolume } from "@/lib/analytics";
 import { formatLogAsText } from "@/lib/format";
 import { SESSIONS, runTraffic, type SessionKey } from "@/lib/program";
 import { isRunLog, isSessionLog, isXtrainLog, type LogRow } from "@/lib/types";
-import { Button, Card, Chip, Dots, EmptyState, TrafficLight } from "@/components/ui";
+import { Button, Card, Chip, Delta, Dots, EmptyState, TrafficLight } from "@/components/ui";
 import { useApp } from "@/components/AppShell";
 
 const V1_STORAGE_KEY = "hrl_workout_logs_v2";
@@ -15,7 +16,20 @@ function painTone(v: number): "go" | "hold" | "stop" {
 }
 
 function LogCard({ row }: { row: LogRow }) {
-  const { askCoach, removeLog } = useApp();
+  const { askCoach, removeLog, logs } = useApp();
+
+  // Volume delta vs the previous session of the same kind
+  const volDelta = (() => {
+    if (!isSessionLog(row)) return null;
+    const vol = sessionVolume(row.data);
+    if (!vol) return null;
+    const older = logs.filter(
+      (l) => l.created_at < row.created_at || (l.created_at === row.created_at && l.id !== row.id),
+    );
+    const prevSession = lastSessionLog(older, row.data.sessionKey);
+    const prevVol = prevSession ? sessionVolume(prevSession.data) : 0;
+    return { vol, deltaPct: prevVol ? Math.round(((vol - prevVol) / prevVol) * 100) : 0 };
+  })();
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -58,6 +72,7 @@ function LogCard({ row }: { row: LogRow }) {
           <div className="text-[11px] text-muted num mt-0.5">{row.logged_at}</div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          {volDelta && volDelta.deltaPct !== 0 && <Delta value={volDelta.deltaPct} unit="%" />}
           {isSessionLog(row) && (
             <Chip tone={painTone(row.data.kneeEnd)}>
               knee {row.data.kneeStart}→{row.data.kneeEnd}

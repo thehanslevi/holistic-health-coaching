@@ -18,6 +18,8 @@ export type SessionLogData = {
   cooldownCount: number;
   cooldownTotal: number;
   notes: string;
+  /** Wall-clock minutes from Begin to Save in guided mode (v3+) */
+  durationMin?: number;
 };
 
 export type RunLogData = {

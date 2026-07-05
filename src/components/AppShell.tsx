@@ -86,10 +86,8 @@ function PasscodeGate({ onUnlock }: { onUnlock: (code: string) => void }) {
   return (
     <div className="min-h-dvh flex items-center justify-center px-6">
       <div className="w-full max-w-xs text-center fade-up">
-        <div className="num text-3xl font-bold text-ink tracking-tight">HRL</div>
-        <div className="text-xs text-muted mt-1 mb-8">
-          Training · Recovery · Coaching
-        </div>
+        <div className="display-i text-5xl text-ink">HRL</div>
+        <div className="label mt-2 mb-8">Train · Recover · Coach</div>
         <input
           type="password"
           inputMode="numeric"
@@ -111,11 +109,11 @@ function PasscodeGate({ onUnlock }: { onUnlock: (code: string) => void }) {
 
 // ─── Bottom navigation ────────────────────────────────────────────────────────
 
-const NAV: { tab: Tab; label: string; icon: string }[] = [
-  { tab: "today", label: "Today", icon: "◉" },
-  { tab: "train", label: "Train", icon: "▲" },
-  { tab: "progress", label: "Progress", icon: "∿" },
-  { tab: "coach", label: "Coach", icon: "✦" },
+const NAV: { tab: Tab; label: string }[] = [
+  { tab: "today", label: "Today" },
+  { tab: "train", label: "Train" },
+  { tab: "progress", label: "Progress" },
+  { tab: "coach", label: "Coach" },
 ];
 
 function BottomNav({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
@@ -126,12 +124,13 @@ function BottomNav({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
           <button
             key={item.tab}
             onClick={() => setTab(item.tab)}
-            className={`flex-1 flex flex-col items-center gap-0.5 py-2.5 cursor-pointer transition-colors ${
-              tab === item.tab ? "text-accent" : "text-faint hover:text-muted"
+            className={`display flex-1 py-3.5 text-[13px] tracking-[0.12em] cursor-pointer transition-colors border-t-2 ${
+              tab === item.tab
+                ? "text-accent border-accent"
+                : "text-faint border-transparent hover:text-muted"
             }`}
           >
-            <span className="text-base leading-none">{item.icon}</span>
-            <span className="text-[10px] font-semibold tracking-wide">{item.label}</span>
+            {item.label}
           </button>
         ))}
       </div>
