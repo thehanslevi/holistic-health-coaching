@@ -1,0 +1,102 @@
+// ─── Log payloads (shapes preserved from v1 localStorage data) ────────────────
+
+export type SetEntry = {
+  reps?: string;
+  weight?: string;
+  duration?: string;
+};
+
+export type SessionLogData = {
+  date: string;
+  sessionKey: string;
+  kneeStart: number;
+  kneeEnd: number;
+  bikeMin: number;
+  ptDone: boolean;
+  exerciseTherapyDone: boolean;
+  sets: Record<string, SetEntry>;
+  cooldownCount: number;
+  cooldownTotal: number;
+  notes: string;
+};
+
+export type RunLogData = {
+  type: "run";
+  date: string;
+  run_date: string;
+  run_dist: string;
+  run_time: string;
+  run_knee_end: string;
+  run_ankle: string;
+  run_am_knee: string;
+  run_am_ankle: string;
+  run_notes: string;
+};
+
+export type XtrainLogData = {
+  type: "xtrain";
+  date: string;
+  modality: string;
+  duration: string;
+  intensity: string;
+  notes: string;
+};
+
+export type LogKind = "session" | "run" | "xtrain";
+
+export type LogData = SessionLogData | RunLogData | XtrainLogData;
+
+export type LogRow = {
+  id: string;
+  logged_at: string;
+  kind: LogKind;
+  session_key: string | null;
+  data: LogData;
+  created_at: string;
+};
+
+export function isSessionLog(row: LogRow): row is LogRow & { data: SessionLogData } {
+  return row.kind === "session";
+}
+
+export function isRunLog(row: LogRow): row is LogRow & { data: RunLogData } {
+  return row.kind === "run";
+}
+
+export function isXtrainLog(row: LogRow): row is LogRow & { data: XtrainLogData } {
+  return row.kind === "xtrain";
+}
+
+// ─── Check-ins ────────────────────────────────────────────────────────────────
+
+export type Readiness = "green" | "yellow" | "red";
+
+export type Checkin = {
+  date: string;
+  readiness: Readiness;
+  note: string | null;
+};
+
+// ─── Coach ────────────────────────────────────────────────────────────────────
+
+export type Conversation = {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ChatMessage = {
+  id: string;
+  conversation_id: string;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+};
+
+export type CoachContextSummary = {
+  sessionCount: number;
+  runStatus: Readiness | null;
+  sinceDays: number;
+  lastLogDate: string | null;
+};

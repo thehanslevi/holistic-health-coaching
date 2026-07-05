@@ -1,0 +1,91 @@
+import { formatLogAsText } from "@/lib/format";
+import { runTraffic } from "@/lib/program";
+import { supabase } from "@/lib/supabase";
+import {
+  isRunLog,
+  type Checkin,
+  type CoachContextSummary,
+  type LogRow,
+} from "@/lib/types";
+
+const WINDOW_DAYS = 14;
+const MAX_CONTEXT_CHARS = 9000;
+
+function daysAgoISO(n: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return d.toISOString().slice(0, 10);
+}
+
+// Assembles the dynamic context block the coach sees on every message.
+// Lives in a second, UNCACHED system block so the cached SYSTEM_PROMPT
+// prefix stays byte-identical across requests.
+export async function buildCoachContext(): Promise<{
+  block: string;
+  summary: CoachContextSummary;
+}> {
+  const since = daysAgoISO(WINDOW_DAYS);
+  const db = supabase();
+
+  const [logsRes, checkinRes] = await Promise.all([
+    db
+      .from("hrl_logs")
+      .select("*")
+      .gte("logged_at", since)
+      .order("logged_at", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(40),
+    db.from("hrl_checkins").select("*").order("date", { ascending: false }).limit(1),
+  ]);
+  if (logsRes.error) throw new Error(logsRes.error.message);
+
+  const logs = (logsRes.data ?? []) as LogRow[];
+  const latestCheckin = (checkinRes.data?.[0] ?? null) as Checkin | null;
+
+  const lastRun = logs.find(isRunLog);
+  const traffic = lastRun
+    ? runTraffic(lastRun.data.run_am_knee, lastRun.data.run_am_ankle)
+    : null;
+
+  const sessionCount = logs.filter((l) => l.kind === "session").length;
+  const runCount = logs.filter((l) => l.kind === "run").length;
+  const xtrainCount = logs.filter((l) => l.kind === "xtrain").length;
+
+  const lines: string[] = [
+    `DYNAMIC CONTEXT — auto-generated from Hannah's tracker (last ${WINDOW_DAYS} days). Read before responding; takes precedence over defaults.`,
+    `Current date: ${new Date().toISOString().slice(0, 10)}`,
+    latestCheckin
+      ? `Latest readiness check-in: ${latestCheckin.readiness.toUpperCase()} on ${latestCheckin.date}${latestCheckin.note ? ` — "${latestCheckin.note}"` : ""}`
+      : "No readiness check-ins recorded.",
+    traffic && lastRun
+      ? `Run traffic light: ${traffic.label} (last run ${lastRun.logged_at}, ${lastRun.data.run_dist || "?"} mi)`
+      : "No runs logged in window.",
+    `Window totals: ${sessionCount} strength sessions, ${runCount} runs, ${xtrainCount} cross-training.`,
+  ];
+
+  if (logs.length) {
+    lines.push("", "--- RECENT LOGS (newest first) ---");
+    let used = lines.join("\n").length;
+    for (const row of logs) {
+      const text = formatLogAsText(row);
+      if (used + text.length > MAX_CONTEXT_CHARS) {
+        lines.push(`[…older logs truncated at ${MAX_CONTEXT_CHARS} chars]`);
+        break;
+      }
+      lines.push(text, "");
+      used += text.length + 1;
+    }
+  } else {
+    lines.push("", "No logs in the window yet.");
+  }
+
+  return {
+    block: lines.join("\n"),
+    summary: {
+      sessionCount,
+      runStatus: traffic?.light ?? null,
+      sinceDays: WINDOW_DAYS,
+      lastLogDate: logs[0]?.logged_at ?? null,
+    },
+  };
+}

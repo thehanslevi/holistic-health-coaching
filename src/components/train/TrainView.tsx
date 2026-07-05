@@ -1,0 +1,134 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  PHASE,
+  PHASE_DATES,
+  SESSIONS,
+  SESSION_ORDER,
+  WEEKLY_SCHEDULE,
+  type SessionKey,
+} from "@/lib/program";
+import { Card, Segmented, SectionLabel } from "@/components/ui";
+import SessionLogger from "@/components/train/SessionLogger";
+import RunHub from "@/components/train/RunHub";
+import XtrainLogger from "@/components/train/XtrainLogger";
+import HistoryList from "@/components/train/HistoryList";
+import { useApp } from "@/components/AppShell";
+
+type Screen =
+  | { name: "home" }
+  | { name: "session"; key: SessionKey }
+  | { name: "run" }
+  | { name: "xtrain" };
+
+export default function TrainView() {
+  const { trainIntent, consumeTrainIntent, tab } = useApp();
+  const [screen, setScreen] = useState<Screen>({ name: "home" });
+  const [section, setSection] = useState<"start" | "history">("start");
+
+  // Quick actions from Today land here with an intent
+  useEffect(() => {
+    if (tab === "train" && trainIntent) {
+      const intent = consumeTrainIntent();
+      if (!intent) return;
+      if (intent.type === "session")
+        setScreen({ name: "session", key: intent.sessionKey as SessionKey });
+      else if (intent.type === "run") setScreen({ name: "run" });
+      else setScreen({ name: "xtrain" });
+    }
+  }, [tab, trainIntent, consumeTrainIntent]);
+
+  if (screen.name === "session")
+    return <SessionLogger sessionKey={screen.key} onClose={() => setScreen({ name: "home" })} />;
+  if (screen.name === "run") return <RunHub onClose={() => setScreen({ name: "home" })} />;
+  if (screen.name === "xtrain")
+    return <XtrainLogger onClose={() => setScreen({ name: "home" })} />;
+
+  const todayIdx = (new Date().getDay() + 6) % 7; // MON=0 … SUN=6
+
+  return (
+    <div className="px-4 pb-6 fade-up">
+      <div className="py-5">
+        <h1 className="text-xl font-bold text-ink">Train</h1>
+        <div className="text-xs text-muted mt-0.5">
+          {PHASE} · {PHASE_DATES}
+        </div>
+      </div>
+
+      <div className="mb-4">
+        <Segmented
+          value={section}
+          onChange={setSection}
+          options={[
+            { value: "start", label: "Start" },
+            { value: "history", label: "History" },
+          ]}
+        />
+      </div>
+
+      {section === "start" ? (
+        <div>
+          <SectionLabel>Strength sessions</SectionLabel>
+          <div className="grid grid-cols-2 gap-2 mb-4">
+            {SESSION_ORDER.map((key) => {
+              const s = SESSIONS[key];
+              return (
+                <Card
+                  key={key}
+                  onClick={() => setScreen({ name: "session", key })}
+                  className="p-3.5"
+                >
+                  <div className="num text-[11px] font-bold text-accent">{key}</div>
+                  <div className="text-sm font-semibold text-ink mt-1 leading-tight">
+                    {s.label}
+                  </div>
+                  <div className="text-[11px] text-muted mt-0.5 leading-tight">{s.subtitle}</div>
+                </Card>
+              );
+            })}
+          </div>
+
+          <SectionLabel>Endurance & recovery</SectionLabel>
+          <div className="grid grid-cols-2 gap-2 mb-4">
+            <Card onClick={() => setScreen({ name: "run" })} className="p-3.5">
+              <div className="num text-[11px] font-bold text-accent">RUN</div>
+              <div className="text-sm font-semibold text-ink mt-1">Run session</div>
+              <div className="text-[11px] text-muted mt-0.5">Warm-up · log · cooldown</div>
+            </Card>
+            <Card onClick={() => setScreen({ name: "xtrain" })} className="p-3.5">
+              <div className="num text-[11px] font-bold text-accent">X</div>
+              <div className="text-sm font-semibold text-ink mt-1">Cross-training</div>
+              <div className="text-[11px] text-muted mt-0.5">Zone 2 · swim · sauna · walk</div>
+            </Card>
+          </div>
+
+          <SectionLabel>This week</SectionLabel>
+          <Card className="p-1.5">
+            {WEEKLY_SCHEDULE.map((d, i) => (
+              <div
+                key={d.day}
+                className={`flex gap-3 items-baseline px-2.5 py-2 rounded-lg ${
+                  i === todayIdx ? "bg-accent/10" : ""
+                }`}
+              >
+                <span
+                  className={`num text-[11px] font-bold w-9 shrink-0 ${
+                    i === todayIdx ? "text-accent" : "text-faint"
+                  }`}
+                >
+                  {d.day}
+                </span>
+                <span className={`text-xs ${i === todayIdx ? "text-ink" : "text-muted"}`}>
+                  {d.label}
+                </span>
+              </div>
+            ))}
+          </Card>
+        </div>
+      ) : (
+        <HistoryList />
+      )}
+    </div>
+  );
+}
