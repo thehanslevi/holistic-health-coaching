@@ -109,6 +109,88 @@ function Stepper({
   );
 }
 
+// ─── Editable target (writes a program override) ──────────────────────────────
+
+function TargetEditor({ ex }: { ex: Exercise }) {
+  const { overrides, setOverride, removeOverride } = useApp();
+  const override = overrides[ex.id];
+  const effective = override?.target ?? ex.target;
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(effective);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setVal(override?.target ?? ex.target);
+  }, [override, ex.target]);
+
+  if (!editing) {
+    return (
+      <button
+        onClick={() => {
+          setVal(effective);
+          setEditing(true);
+        }}
+        className="flex items-center gap-1.5 cursor-pointer group"
+        aria-label="Edit target"
+      >
+        <span className="display text-[13px] tracking-[0.06em] text-accent group-hover:brightness-110">
+          {effective.toUpperCase()}
+        </span>
+        {override?.target ? (
+          <span className="label !text-[9px] !text-faint">adjusted</span>
+        ) : (
+          <span className="text-faint text-[11px]">✎</span>
+        )}
+      </button>
+    );
+  }
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await setOverride(ex.id, val.trim() || null);
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const reset = async () => {
+    setSaving(true);
+    try {
+      await removeOverride(ex.id);
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex items-center gap-1.5 w-full mt-1">
+      <input
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        autoFocus
+        className={`${inputClass} !py-1.5 !px-2.5 text-[13px] flex-1`}
+      />
+      <Button size="sm" onClick={save} disabled={saving}>
+        Save
+      </Button>
+      {override?.target && (
+        <button onClick={reset} className="label !text-[9px] hover:text-stop cursor-pointer">
+          reset
+        </button>
+      )}
+      <button
+        onClick={() => setEditing(false)}
+        aria-label="Cancel"
+        className="text-faint text-sm cursor-pointer px-1"
+      >
+        ✕
+      </button>
+    </div>
+  );
+}
+
 // ─── Guided session ───────────────────────────────────────────────────────────
 
 export default function SessionLogger({
@@ -372,9 +454,7 @@ export default function SessionLogger({
           <span className="label !text-muted">
             {ex.sets} × {ex.reps.toUpperCase()}
           </span>
-          <span className="display text-[13px] tracking-[0.06em] text-accent">
-            {ex.target.toUpperCase()}
-          </span>
+          <TargetEditor ex={ex} />
         </div>
         {lastLine && (
           <div className="mt-3 border border-line-strong inline-flex items-center gap-2 px-2.5 py-1.5">

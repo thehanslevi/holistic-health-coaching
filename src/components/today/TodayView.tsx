@@ -19,6 +19,7 @@ import { isRunLog, type Checkin, type HealthRow, type Readiness } from "@/lib/ty
 import { Button, Dots, inputClass } from "@/components/ui";
 import { useApp } from "@/components/AppShell";
 import CalendarOverlay from "@/components/today/CalendarOverlay";
+import RecoveryCard from "@/components/today/RecoveryCard";
 
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 
@@ -423,16 +424,8 @@ export default function TodayView() {
         ))}
       </div>
 
-      {/* Training-day fueling nudge */}
-      {fuelingDay && (
-        <div className="border border-line p-3.5 mt-5">
-          <div className="label mb-1">Fuel it</div>
-          <div className="text-[13px] text-muted leading-relaxed">
-            Training day. Protein-forward within a couple hours, and a small snack around the
-            session — energy and recovery, not restriction. Matters more as the dose titrates.
-          </div>
-        </div>
-      )}
+      {/* Daily recovery check */}
+      <RecoveryCard fuelingDay={fuelingDay} />
 
       {/* CTA */}
       {!isShabbat && (

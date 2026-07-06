@@ -46,7 +46,7 @@ export async function buildCoachContext(): Promise<{
   const since = daysAgoISO(WINDOW_DAYS);
   const db = supabase();
 
-  const [logsRes, checkinRes, memory, healthRes] = await Promise.all([
+  const [logsRes, checkinRes, memory, healthRes, ovrRes, recoveryRes] = await Promise.all([
     db
       .from("hrl_logs")
       .select("*")
@@ -57,6 +57,8 @@ export async function buildCoachContext(): Promise<{
     db.from("hrl_checkins").select("*").order("date", { ascending: false }).limit(1),
     fetchMemoryNotes(db),
     db.from("hrl_health").select("*").order("date", { ascending: false }).limit(7),
+    db.from("hrl_program_overrides").select("exercise_id, target, note"),
+    db.from("hrl_recovery").select("*").order("date", { ascending: false }).limit(1),
   ]);
   if (logsRes.error) throw new Error(logsRes.error.message);
 
@@ -90,6 +92,40 @@ export async function buildCoachContext(): Promise<{
       : "No runs logged in window.",
     `Window totals: ${sessionCount} strength sessions, ${runCount} runs, ${xtrainCount} cross-training.`,
   ];
+
+  const recovery = (recoveryRes.data?.[0] ?? null) as {
+    date: string;
+    fueled: boolean | null;
+    post_run_protocol: boolean | null;
+    vipassana: number | null;
+    sleep_quality: number | null;
+  } | null;
+  if (recovery) {
+    const bits = [
+      recovery.fueled != null ? `fueled: ${recovery.fueled ? "yes" : "no"}` : null,
+      recovery.post_run_protocol != null
+        ? `ankle post-run protocol: ${recovery.post_run_protocol ? "done" : "not done"}`
+        : null,
+      recovery.vipassana != null ? `Vipassana: ${recovery.vipassana}/3` : null,
+      recovery.sleep_quality != null ? `sleep quality: ${recovery.sleep_quality}/5` : null,
+    ].filter(Boolean);
+    if (bits.length) lines.push(`Recovery check (${recovery.date}): ${bits.join(", ")}.`);
+  }
+
+  const overrides = (ovrRes.data ?? []) as {
+    exercise_id: string;
+    target: string | null;
+    note: string | null;
+  }[];
+  if (overrides.length) {
+    lines.push(
+      "",
+      "PROGRAM ADJUSTMENTS (current working targets that override the base program; treat these as the active plan):",
+      ...overrides
+        .filter((o) => o.target)
+        .map((o) => `- ${o.exercise_id}: ${o.target}${o.note ? ` (${o.note})` : ""}`),
+    );
+  }
 
   if (health.length) {
     const latest = health[0];

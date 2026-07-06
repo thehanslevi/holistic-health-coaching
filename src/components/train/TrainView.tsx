@@ -14,13 +14,15 @@ import SessionLogger from "@/components/train/SessionLogger";
 import RunHub from "@/components/train/RunHub";
 import XtrainLogger from "@/components/train/XtrainLogger";
 import HistoryList from "@/components/train/HistoryList";
+import ProgressionReview from "@/components/train/ProgressionReview";
 import { useApp } from "@/components/AppShell";
 
 type Screen =
   | { name: "home" }
   | { name: "session"; key: SessionKey; date?: string }
   | { name: "run"; date?: string }
-  | { name: "xtrain"; date?: string };
+  | { name: "xtrain"; date?: string }
+  | { name: "progression" };
 
 export default function TrainView() {
   const { trainIntent, consumeTrainIntent, tab } = useApp();
@@ -51,6 +53,8 @@ export default function TrainView() {
     return <RunHub initialDate={screen.date} onClose={() => setScreen({ name: "home" })} />;
   if (screen.name === "xtrain")
     return <XtrainLogger initialDate={screen.date} onClose={() => setScreen({ name: "home" })} />;
+  if (screen.name === "progression")
+    return <ProgressionReview onClose={() => setScreen({ name: "home" })} />;
 
   const todayIdx = (new Date().getDay() + 6) % 7; // MON=0 … SUN=6
 
@@ -109,6 +113,23 @@ export default function TrainView() {
               <div className="text-[11px] text-muted mt-0.5">Zone 2 · swim · sauna · walk</div>
             </Card>
           </div>
+
+          <Card
+            onClick={() => setScreen({ name: "progression" })}
+            className="p-3.5 mb-4 border-accent/40"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="display text-[13px] tracking-[0.06em] text-accent">
+                  Progression review
+                </div>
+                <div className="text-[11px] text-muted mt-0.5">
+                  Have the coach check if any lift has earned a bump
+                </div>
+              </div>
+              <span className="text-accent text-lg">→</span>
+            </div>
+          </Card>
 
           <SectionLabel>This week</SectionLabel>
           <Card className="p-1.5">

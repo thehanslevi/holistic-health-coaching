@@ -109,6 +109,32 @@ export type HealthRow = {
   updated_at: string;
 };
 
+// ─── Recovery + program overrides (Wave 2) ────────────────────────────────────
+
+export type Recovery = {
+  date: string;
+  fueled: boolean | null;
+  post_run_protocol: boolean | null;
+  vipassana: number | null;
+  sleep_quality: number | null;
+  note: string | null;
+};
+
+export type ProgramOverride = {
+  exercise_id: string;
+  target: string | null;
+  note: string | null;
+  updated_at: string;
+};
+
+export type ProgramProposal = {
+  exercise_id: string;
+  exercise_name: string;
+  current_target: string;
+  proposed_target: string;
+  rationale: string;
+};
+
 export type CoachContextSummary = {
   sessionCount: number;
   runStatus: Readiness | null;

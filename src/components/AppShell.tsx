@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { api, ApiError, clearPasscode, getPasscode, setPasscode } from "@/lib/client";
-import type { LogRow } from "@/lib/types";
+import type { LogRow, ProgramOverride } from "@/lib/types";
 import { Button, inputClass } from "@/components/ui";
 import TodayView from "@/components/today/TodayView";
 import TrainView from "@/components/train/TrainView";
@@ -36,6 +36,10 @@ type AppContextValue = {
   refreshLogs: () => Promise<void>;
   addLog: (log: LogRow) => void;
   removeLog: (id: string) => void;
+  // Program overrides — the living plan
+  overrides: Record<string, ProgramOverride>;
+  setOverride: (exerciseId: string, target: string | null, note?: string | null) => Promise<void>;
+  removeOverride: (exerciseId: string) => Promise<void>;
   lock: () => void;
 };
 
@@ -147,6 +151,7 @@ export default function AppShell() {
   const [trainIntent, setTrainIntent] = useState<TrainIntent | null>(null);
   const [logs, setLogs] = useState<LogRow[]>([]);
   const [logsLoading, setLogsLoading] = useState(true);
+  const [overrides, setOverrides] = useState<Record<string, ProgramOverride>>({});
 
   useEffect(() => {
     setUnlocked(!!getPasscode());
@@ -167,9 +172,21 @@ export default function AppShell() {
     }
   }, []);
 
+  const refreshOverrides = useCallback(async () => {
+    try {
+      const rows = await api<ProgramOverride[]>("/api/program");
+      setOverrides(Object.fromEntries(rows.map((o) => [o.exercise_id, o])));
+    } catch {
+      /* overrides are optional; ignore */
+    }
+  }, []);
+
   useEffect(() => {
-    if (unlocked) refreshLogs();
-  }, [unlocked, refreshLogs]);
+    if (unlocked) {
+      refreshLogs();
+      refreshOverrides();
+    }
+  }, [unlocked, refreshLogs, refreshOverrides]);
 
   const value = useMemo<AppContextValue>(
     () => ({
@@ -200,12 +217,28 @@ export default function AppShell() {
       refreshLogs,
       addLog: (log) => setLogs((prev) => [log, ...prev]),
       removeLog: (id) => setLogs((prev) => prev.filter((l) => l.id !== id)),
+      overrides,
+      setOverride: async (exerciseId, target, note) => {
+        const saved = await api<ProgramOverride>("/api/program", {
+          method: "POST",
+          body: JSON.stringify({ exercise_id: exerciseId, target, note }),
+        });
+        setOverrides((prev) => ({ ...prev, [exerciseId]: saved }));
+      },
+      removeOverride: async (exerciseId) => {
+        await api(`/api/program/${exerciseId}`, { method: "DELETE" });
+        setOverrides((prev) => {
+          const next = { ...prev };
+          delete next[exerciseId];
+          return next;
+        });
+      },
       lock: () => {
         clearPasscode();
         setUnlocked(false);
       },
     }),
-    [tab, coachDraft, trainIntent, logs, logsLoading, refreshLogs],
+    [tab, coachDraft, trainIntent, logs, logsLoading, refreshLogs, refreshOverrides, overrides],
   );
 
   if (unlocked === null) return null;
