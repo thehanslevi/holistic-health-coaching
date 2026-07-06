@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SupabaseConfigError } from "@/lib/supabase";
 
-// Single-user passcode auth: client sends `Authorization: Bearer <APP_PASSCODE>`.
+// Single-user passcode auth. The app client sends `Authorization: Bearer
+// <APP_PASSCODE>`; the iOS Health shortcut can instead pass `?key=<APP_PASSCODE>`
+// in the URL (same secret) so it needs no custom headers.
 
 export function checkAuth(req: NextRequest): NextResponse | null {
   const expected = process.env.APP_PASSCODE;
@@ -12,7 +14,9 @@ export function checkAuth(req: NextRequest): NextResponse | null {
     );
   }
   const header = req.headers.get("authorization") ?? "";
-  const token = header.replace(/^Bearer\s+/i, "");
+  const headerToken = header.replace(/^Bearer\s+/i, "");
+  const queryToken = req.nextUrl.searchParams.get("key") ?? "";
+  const token = headerToken || queryToken;
   if (token !== expected) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
