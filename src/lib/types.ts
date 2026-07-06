@@ -96,6 +96,19 @@ export type ChatMessage = {
   created_at: string;
 };
 
+// ─── Apple Health (via Shortcuts) ─────────────────────────────────────────────
+
+export type HealthRow = {
+  date: string;
+  sleep_hours: number | null;
+  steps: number | null;
+  resting_hr: number | null;
+  hrv: number | null;
+  active_energy: number | null;
+  source: string;
+  updated_at: string;
+};
+
 export type CoachContextSummary = {
   sessionCount: number;
   runStatus: Readiness | null;

@@ -46,7 +46,7 @@ export async function buildCoachContext(): Promise<{
   const since = daysAgoISO(WINDOW_DAYS);
   const db = supabase();
 
-  const [logsRes, checkinRes, memory] = await Promise.all([
+  const [logsRes, checkinRes, memory, healthRes] = await Promise.all([
     db
       .from("hrl_logs")
       .select("*")
@@ -56,11 +56,19 @@ export async function buildCoachContext(): Promise<{
       .limit(40),
     db.from("hrl_checkins").select("*").order("date", { ascending: false }).limit(1),
     fetchMemoryNotes(db),
+    db.from("hrl_health").select("*").order("date", { ascending: false }).limit(7),
   ]);
   if (logsRes.error) throw new Error(logsRes.error.message);
 
   const logs = (logsRes.data ?? []) as LogRow[];
   const latestCheckin = (checkinRes.data?.[0] ?? null) as Checkin | null;
+  const health = (healthRes.data ?? []) as {
+    date: string;
+    sleep_hours: number | null;
+    steps: number | null;
+    resting_hr: number | null;
+    hrv: number | null;
+  }[];
 
   const lastRun = logs.find(isRunLog);
   const traffic = lastRun
@@ -82,6 +90,22 @@ export async function buildCoachContext(): Promise<{
       : "No runs logged in window.",
     `Window totals: ${sessionCount} strength sessions, ${runCount} runs, ${xtrainCount} cross-training.`,
   ];
+
+  if (health.length) {
+    const latest = health[0];
+    const slept = health.filter((h) => h.sleep_hours != null);
+    const avgSleep = slept.length
+      ? (slept.reduce((s, h) => s + (h.sleep_hours ?? 0), 0) / slept.length).toFixed(1)
+      : null;
+    const bits = [
+      latest.sleep_hours != null ? `sleep ${latest.sleep_hours}h (avg ${avgSleep}h)` : null,
+      latest.steps != null ? `${latest.steps} steps` : null,
+      latest.resting_hr != null ? `resting HR ${latest.resting_hr}` : null,
+      latest.hrv != null ? `HRV ${latest.hrv}` : null,
+    ].filter(Boolean);
+    if (bits.length)
+      lines.push(`Apple Health (as of ${latest.date}): ${bits.join(", ")}.`);
+  }
 
   if (logs.length) {
     lines.push("", "--- RECENT LOGS (newest first) ---");

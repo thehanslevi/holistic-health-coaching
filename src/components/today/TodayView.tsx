@@ -1,16 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "@/lib/client";
-import { featuredLift, weekDayHits } from "@/lib/analytics";
+import { api, apiRaw } from "@/lib/client";
+import {
+  computeSignals,
+  featuredLift,
+  pendingRuns,
+  weekDayHits,
+  type PendingRun,
+} from "@/lib/analytics";
 import {
   SESSIONS,
   WEEKLY_SCHEDULE,
   runTraffic,
   todayISO,
 } from "@/lib/program";
-import { isRunLog, type Checkin, type Readiness } from "@/lib/types";
-import { Button, Dots } from "@/components/ui";
+import { isRunLog, type Checkin, type HealthRow, type Readiness } from "@/lib/types";
+import { Button, Dots, inputClass } from "@/components/ui";
 import { useApp } from "@/components/AppShell";
 import CalendarOverlay from "@/components/today/CalendarOverlay";
 
@@ -42,12 +48,72 @@ function weekNumber(): number {
   return Math.max(1, Math.ceil(((Date.now() - phaseStart.getTime()) / 86400000 + 1) / 7));
 }
 
+function PendingRunCard({ run }: { run: PendingRun }) {
+  const { refreshLogs } = useApp();
+  const [amKnee, setAmKnee] = useState("");
+  const [amAnkle, setAmAnkle] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await apiRaw(`/api/logs/${run.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ data: { run_am_knee: amKnee, run_am_ankle: amAnkle } }),
+      });
+      await refreshLogs();
+    } catch {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="border border-hold/50 bg-hold/5 p-3.5 mt-4">
+      <div className="label !text-hold mb-1">Morning check</div>
+      <div className="text-[13px] text-ink mb-3">
+        Your {run.dist || "?"} mi run on {run.date} is waiting on next-morning scores — they set the
+        traffic light.
+      </div>
+      <div className="flex items-end gap-2">
+        <label className="flex-1">
+          <span className="label !text-[9px] block mb-1">Knee AM (0–10)</span>
+          <input
+            type="number"
+            inputMode="numeric"
+            value={amKnee}
+            onChange={(e) => setAmKnee(e.target.value)}
+            className={`${inputClass} stat-num !text-[18px] text-center`}
+          />
+        </label>
+        <label className="flex-1">
+          <span className="label !text-[9px] block mb-1">Ankle AM (0–10)</span>
+          <input
+            type="number"
+            inputMode="numeric"
+            value={amAnkle}
+            onChange={(e) => setAmAnkle(e.target.value)}
+            className={`${inputClass} stat-num !text-[18px] text-center`}
+          />
+        </label>
+        <Button
+          size="md"
+          onClick={save}
+          disabled={saving || (!amKnee && !amAnkle)}
+        >
+          {saving ? "…" : "Save"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export default function TodayView() {
   const { logs, goTrain, setTab } = useApp();
   const [checkin, setCheckin] = useState<Checkin | null | undefined>(undefined);
   const [brief, setBrief] = useState<string | null>(null);
   const [briefLoading, setBriefLoading] = useState(false);
   const [calOpen, setCalOpen] = useState(false);
+  const [health, setHealth] = useState<HealthRow[]>([]);
 
   const now = new Date();
   const today = todayISO();
@@ -103,6 +169,14 @@ export default function TodayView() {
     }
   };
 
+  // Apple Health
+  useEffect(() => {
+    api<HealthRow[]>("/api/health")
+      .then(setHealth)
+      .catch(() => {});
+  }, []);
+  const latestHealth = health[0] ?? null;
+
   // Stats
   const lastRun = useMemo(() => logs.find(isRunLog), [logs]);
   const lastRunTraffic = lastRun
@@ -111,6 +185,11 @@ export default function TodayView() {
   const hits = useMemo(() => weekDayHits(logs), [logs]);
   const weekCount = hits.filter(Boolean).length;
   const lift = useMemo(() => featuredLift(logs), [logs]);
+
+  // Proactive signals + pending run captures
+  const signals = useMemo(() => computeSignals(logs, health), [logs, health]);
+  const pending = useMemo(() => pendingRuns(logs), [logs]);
+  const fuelingDay = !isShabbat; // strength or run day
 
   const startToday = () => {
     if (schedule.sessionKey) goTrain({ type: "session", sessionKey: schedule.sessionKey });
@@ -195,6 +274,42 @@ export default function TodayView() {
         )}
       </div>
 
+      {/* Proactive signals */}
+      {signals.length > 0 && (
+        <div className="mt-5 space-y-2">
+          {signals.map((s, i) => (
+            <div
+              key={i}
+              className={`border-l-[3px] pl-3 py-1.5 ${
+                s.tone === "stop"
+                  ? "border-stop"
+                  : s.tone === "hold"
+                    ? "border-hold"
+                    : "border-accent"
+              }`}
+            >
+              <div
+                className={`label !text-[9px] mb-0.5 ${
+                  s.tone === "stop"
+                    ? "!text-stop"
+                    : s.tone === "hold"
+                      ? "!text-hold"
+                      : "!text-accent"
+                }`}
+              >
+                Signal
+              </div>
+              <div className="text-[13px] text-ink leading-snug">{s.text}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Pending run morning checks */}
+      {pending.map((run) => (
+        <PendingRunCard key={run.id} run={run} />
+      ))}
+
       {/* Coach brief */}
       <div className="mt-5 border-l-[3px] border-accent pl-3.5 py-0.5">
         <div className="label mb-1.5">Coach · this morning</div>
@@ -255,6 +370,39 @@ export default function TodayView() {
         </div>
       </div>
 
+      {/* Apple Health strip */}
+      {latestHealth &&
+        (latestHealth.sleep_hours != null ||
+          latestHealth.steps != null ||
+          latestHealth.hrv != null ||
+          latestHealth.resting_hr != null) && (
+          <div className="flex items-center gap-4 mt-3 border border-line px-3.5 py-2.5">
+            <span className="label !text-[9px] shrink-0">Health</span>
+            <div className="flex gap-4 flex-wrap">
+              {latestHealth.sleep_hours != null && (
+                <span className="text-[12px] text-muted">
+                  <span className="num text-ink">{latestHealth.sleep_hours}</span>h sleep
+                </span>
+              )}
+              {latestHealth.steps != null && (
+                <span className="text-[12px] text-muted">
+                  <span className="num text-ink">{latestHealth.steps.toLocaleString()}</span> steps
+                </span>
+              )}
+              {latestHealth.hrv != null && (
+                <span className="text-[12px] text-muted">
+                  HRV <span className="num text-ink">{latestHealth.hrv}</span>
+                </span>
+              )}
+              {latestHealth.resting_hr != null && (
+                <span className="text-[12px] text-muted">
+                  RHR <span className="num text-ink">{latestHealth.resting_hr}</span>
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
       {/* Week strip */}
       <div className="flex gap-1.5 mt-4">
         {hits.map((hit, i) => (
@@ -274,6 +422,17 @@ export default function TodayView() {
           </div>
         ))}
       </div>
+
+      {/* Training-day fueling nudge */}
+      {fuelingDay && (
+        <div className="border border-line p-3.5 mt-5">
+          <div className="label mb-1">Fuel it</div>
+          <div className="text-[13px] text-muted leading-relaxed">
+            Training day. Protein-forward within a couple hours, and a small snack around the
+            session — energy and recovery, not restriction. Matters more as the dose titrates.
+          </div>
+        </div>
+      )}
 
       {/* CTA */}
       {!isShabbat && (
