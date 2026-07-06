@@ -40,9 +40,9 @@ type AppContextValue = {
 };
 
 export type TrainIntent =
-  | { type: "session"; sessionKey: string }
-  | { type: "run" }
-  | { type: "xtrain" };
+  | { type: "session"; sessionKey: string; date?: string }
+  | { type: "run"; date?: string }
+  | { type: "xtrain"; date?: string };
 
 const AppContext = createContext<AppContextValue | null>(null);
 

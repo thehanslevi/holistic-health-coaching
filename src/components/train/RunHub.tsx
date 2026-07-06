@@ -64,7 +64,13 @@ function Converter() {
   );
 }
 
-export default function RunHub({ onClose }: { onClose: () => void }) {
+export default function RunHub({
+  initialDate,
+  onClose,
+}: {
+  initialDate?: string;
+  onClose: () => void;
+}) {
   const { addLog, askCoach } = useApp();
   const [tab, setTab] = useState<RunTab>("warmup");
   const [warmupDone, setWarmupDone] = useState<Record<number, boolean>>({});
@@ -72,8 +78,8 @@ export default function RunHub({ onClose }: { onClose: () => void }) {
   const [showStiff, setShowStiff] = useState(false);
   const [fields, setFields] = useState<RunLogData>({
     type: "run",
-    date: todayISO(),
-    run_date: todayISO(),
+    date: initialDate ?? todayISO(),
+    run_date: initialDate ?? todayISO(),
     run_dist: "",
     run_time: "",
     run_knee_end: "",

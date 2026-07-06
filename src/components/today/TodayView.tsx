@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client";
 import { featuredLift, weekDayHits } from "@/lib/analytics";
 import {
-  PHASE_DATES,
   SESSIONS,
   WEEKLY_SCHEDULE,
   runTraffic,
@@ -13,6 +12,7 @@ import {
 import { isRunLog, type Checkin, type Readiness } from "@/lib/types";
 import { Button, Dots } from "@/components/ui";
 import { useApp } from "@/components/AppShell";
+import CalendarOverlay from "@/components/today/CalendarOverlay";
 
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 
@@ -47,6 +47,7 @@ export default function TodayView() {
   const [checkin, setCheckin] = useState<Checkin | null | undefined>(undefined);
   const [brief, setBrief] = useState<string | null>(null);
   const [briefLoading, setBriefLoading] = useState(false);
+  const [calOpen, setCalOpen] = useState(false);
 
   const now = new Date();
   const today = todayISO();
@@ -124,12 +125,19 @@ export default function TodayView() {
     <div className="px-5 pb-8 fade-up">
       {/* Masthead */}
       <div className="pt-6 flex justify-between items-baseline">
-        <span className="display text-[15px] tracking-[0.08em] text-accent">
-          {now
-            .toLocaleDateString("en-US", { weekday: "short", month: "2-digit", day: "2-digit" })
-            .toUpperCase()
-            .replace(",", "")}
-        </span>
+        <button
+          onClick={() => setCalOpen(true)}
+          className="flex items-center gap-1.5 cursor-pointer group"
+          aria-label="Open calendar"
+        >
+          <span className="display text-[15px] tracking-[0.08em] text-accent group-hover:brightness-110">
+            {now
+              .toLocaleDateString("en-US", { weekday: "short", month: "2-digit", day: "2-digit" })
+              .toUpperCase()
+              .replace(",", "")}
+          </span>
+          <span className="text-accent text-[13px] leading-none">▦</span>
+        </button>
         <span className="label">
           Week {weekNumber()} · Phase 3
         </span>
@@ -286,7 +294,7 @@ export default function TodayView() {
         </Button>
       </div>
 
-      <div className="label !text-[9px] mt-8 pt-4 border-t border-line">{PHASE_DATES}</div>
+      {calOpen && <CalendarOverlay onClose={() => setCalOpen(false)} />}
     </div>
   );
 }

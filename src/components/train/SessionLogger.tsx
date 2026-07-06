@@ -113,9 +113,11 @@ function Stepper({
 
 export default function SessionLogger({
   sessionKey,
+  initialDate,
   onClose,
 }: {
   sessionKey: SessionKey;
+  initialDate?: string;
   onClose: () => void;
 }) {
   const session = SESSIONS[sessionKey];
@@ -125,7 +127,7 @@ export default function SessionLogger({
 
   const [stage, setStage] = useState<Stage>({ name: "intro" });
   const [log, setLog] = useState<SessionLogData>({
-    date: todayISO(),
+    date: initialDate ?? todayISO(),
     sessionKey,
     kneeStart: 0,
     kneeEnd: 0,

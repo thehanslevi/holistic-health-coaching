@@ -9,12 +9,18 @@ import { Button, Field, ScreenHeader, inputClass } from "@/components/ui";
 import SavedSummary from "@/components/train/SavedSummary";
 import { useApp } from "@/components/AppShell";
 
-export default function XtrainLogger({ onClose }: { onClose: () => void }) {
+export default function XtrainLogger({
+  initialDate,
+  onClose,
+}: {
+  initialDate?: string;
+  onClose: () => void;
+}) {
   const { addLog, askCoach } = useApp();
   const [data, setData] = useState<XtrainLogData>({
     type: "xtrain",
     modality: XTRAIN_MODALITIES[0],
-    date: todayISO(),
+    date: initialDate ?? todayISO(),
     duration: "",
     intensity: "",
     notes: "",

@@ -18,32 +18,39 @@ import { useApp } from "@/components/AppShell";
 
 type Screen =
   | { name: "home" }
-  | { name: "session"; key: SessionKey }
-  | { name: "run" }
-  | { name: "xtrain" };
+  | { name: "session"; key: SessionKey; date?: string }
+  | { name: "run"; date?: string }
+  | { name: "xtrain"; date?: string };
 
 export default function TrainView() {
   const { trainIntent, consumeTrainIntent, tab } = useApp();
   const [screen, setScreen] = useState<Screen>({ name: "home" });
   const [section, setSection] = useState<"start" | "history">("start");
 
-  // Quick actions from Today land here with an intent
+  // Quick actions from Today / Calendar land here with an intent
   useEffect(() => {
     if (tab === "train" && trainIntent) {
       const intent = consumeTrainIntent();
       if (!intent) return;
       if (intent.type === "session")
-        setScreen({ name: "session", key: intent.sessionKey as SessionKey });
-      else if (intent.type === "run") setScreen({ name: "run" });
-      else setScreen({ name: "xtrain" });
+        setScreen({ name: "session", key: intent.sessionKey as SessionKey, date: intent.date });
+      else if (intent.type === "run") setScreen({ name: "run", date: intent.date });
+      else setScreen({ name: "xtrain", date: intent.date });
     }
   }, [tab, trainIntent, consumeTrainIntent]);
 
   if (screen.name === "session")
-    return <SessionLogger sessionKey={screen.key} onClose={() => setScreen({ name: "home" })} />;
-  if (screen.name === "run") return <RunHub onClose={() => setScreen({ name: "home" })} />;
+    return (
+      <SessionLogger
+        sessionKey={screen.key}
+        initialDate={screen.date}
+        onClose={() => setScreen({ name: "home" })}
+      />
+    );
+  if (screen.name === "run")
+    return <RunHub initialDate={screen.date} onClose={() => setScreen({ name: "home" })} />;
   if (screen.name === "xtrain")
-    return <XtrainLogger onClose={() => setScreen({ name: "home" })} />;
+    return <XtrainLogger initialDate={screen.date} onClose={() => setScreen({ name: "home" })} />;
 
   const todayIdx = (new Date().getDay() + 6) % 7; // MON=0 … SUN=6
 
