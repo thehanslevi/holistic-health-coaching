@@ -977,6 +977,7 @@ export default function SessionLogger({
       variant: activeVariant?.key ?? null,
     };
     const last = lastComparable(logs, ctx);
+    const planSince = activePhase?.activated_on ?? activePhase?.started_on ?? null;
     const best = weighted ? comparableBest(logs, ctx) : 0;
     const fmtPast = (p: PastSet) =>
       [
@@ -1164,10 +1165,18 @@ export default function SessionLogger({
           </div>
         )}
 
-        {/* Last comparable — one tap copies it into the sets below. */}
+        {/* Last comparable — one tap copies it into the sets below. A load from
+            BEFORE this plan is shown for reference only on a trial-range lift:
+            one tap must never load an old phase's weight over the trial range. */}
         {!isInfoOnly && !skipped && (
           <div className="mt-3">
-            {last.sets.length ? (
+            {last.sets.length && ex.trial && planSince && last.sets[0].date < planSince ? (
+              <div className="text-[11px] text-faint leading-snug">
+                Before this plan ({shortDate(last.sets[0].date)}):{" "}
+                <span className="num text-muted">{last.sets.map(fmtPast).join(" · ")}</span> — reference only. Start from the
+                trial range.
+              </div>
+            ) : last.sets.length ? (
               <button
                 onClick={copyLast}
                 className="border border-line-strong inline-flex items-center gap-2 px-2.5 py-1.5 cursor-pointer hover:border-accent group"
