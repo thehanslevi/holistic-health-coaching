@@ -1,0 +1,344 @@
+import {
+  ROLLING_TARGETS,
+  SESSIONS,
+  SESSION_ORDER,
+  type Exercise,
+  type Session,
+  type SessionKey,
+} from "@/lib/program";
+import type { ProgramSessions } from "@/lib/program-resolve";
+
+// A plan's RULES, as data. The exercises live in the plan's program snapshot;
+// this is everything else that used to be hard-coded in program.ts: which
+// workout is the full gym day, the short and home versions, the weekly floor,
+// spacing, the next-morning check, and how progression works.
+//
+// Pure and client-safe. A plan row with no config reads as the Phase 5 restart
+// exactly as it shipped (defaultPlanConfig), so nothing changes until she edits.
+
+export type LadderChange =
+  | {
+      kind: "add_exercise";
+      exercise: {
+        name: string;
+        sets: number;
+        reps: string;
+        target: string;
+        note?: string;
+        tier?: "A" | "B" | "C";
+        rest?: string;
+        weighted?: boolean;
+        loadType?: Exercise["loadType"];
+      };
+      /** Place it after this exercise id (else at the end). */
+      afterId?: string;
+      /** Regex (case-insensitive) on name or id that means "already added". */
+      detect: string;
+    }
+  | {
+      kind: "set_sets";
+      /** Regex (case-insensitive) on name or id of the exercise to change. */
+      match: string;
+      sets: number;
+    };
+
+export type LadderStep = {
+  key: string;
+  /** Total well-tolerated FULL sessions before this step can be offered. */
+  after: number;
+  /** What she's offered, in plain words. */
+  offer: string;
+  /** The one change it makes to the full workout. */
+  change: LadderChange;
+};
+
+export type PlanConfig = {
+  version: 1;
+  /** The full gym workout. */
+  fullSession: SessionKey;
+  /** The short gym version (null = none configured). */
+  shortSession: SessionKey | null;
+  /** The home fallback (null = none configured). */
+  homeSession: SessionKey | null;
+  schedule: {
+    /** Weekly floor: strength sessions per Mon–Sun week. Full, short and home
+     *  each count once. */
+    strengthPerWeek: number;
+    /** Minimum hours from one strength session's start to the next. */
+    minHoursBetween: number;
+    /** Preferred weekdays, 0 = Mon … 6 = Sun. Empty = whenever spacing allows. */
+    preferredDays: number[];
+  };
+  check: {
+    enabled: boolean;
+    /** Sessions whose next morning gets the check. */
+    sessions: SessionKey[];
+    question: string;
+  };
+  progression: {
+    /** "ladder" = one confirmed step at a time; "hold" = no changes offered. */
+    mode: "ladder" | "hold";
+    /** Hold progression while the next-morning check is unanswered. */
+    requireCheck: boolean;
+    /** Well-tolerated full sessions at the current dose before the next step. */
+    atDoseMin: number;
+    ladder: LadderStep[];
+    /** Said once the ladder is done. */
+    afterLadder: string;
+  };
+};
+
+export const STAIRS_QUESTION = "How did your left knee feel on ordinary stairs this morning?";
+
+/** The restart ladder as data — the same three steps Phase 5 shipped with. */
+export const RESTART_LADDER_STEPS: LadderStep[] = [
+  {
+    key: "sit_to_stand",
+    after: 2,
+    offer:
+      "Add a high-bench sit-to-stand: 1 × 6, bodyweight, both feet, 3 seconds to sit back down. Only if ordinary chair rises already feel steady. Everything else stays where it is that day.",
+    change: {
+      kind: "add_exercise",
+      exercise: {
+        name: "High-Bench Sit-to-Stand",
+        sets: 1,
+        reps: "6 reps",
+        target: "Bodyweight",
+        tier: "A",
+        rest: "90 sec",
+        weighted: false,
+        loadType: "bodyweight",
+        note: "High bench, both feet, stand up, then take 3 seconds to sit back down. Stop if the knee feels less reliable.",
+      },
+      afterId: "r1_glute_bridge",
+      detect: "sit.?to.?stand",
+    },
+  },
+  {
+    key: "bridge_set2",
+    after: 4,
+    offer: "Add a second set of floor glute bridges (2 × 10, bodyweight).",
+    change: { kind: "set_sets", match: "glute.?bridge", sets: 2 },
+  },
+  {
+    key: "curl_set2",
+    after: 6,
+    offer: "Add a second set of leg curls (2 × 10, same weight, 2-second lower).",
+    change: { kind: "set_sets", match: "leg.?curl", sets: 2 },
+  },
+];
+
+export function defaultPlanConfig(): PlanConfig {
+  return {
+    version: 1,
+    fullSession: "R1",
+    shortSession: "S1",
+    homeSession: "H1",
+    schedule: {
+      strengthPerWeek: ROLLING_TARGETS.strength,
+      minHoursBetween: ROLLING_TARGETS.minHoursBetweenStrength,
+      preferredDays: [],
+    },
+    check: { enabled: true, sessions: ["R1"], question: STAIRS_QUESTION },
+    progression: {
+      mode: "ladder",
+      requireCheck: true,
+      atDoseMin: 2,
+      ladder: RESTART_LADDER_STEPS.map((s) => structuredClone(s)),
+      afterLadder:
+        "All four main lifts are at two sets. Build toward 12 clean reps per set before adding any weight, then the smallest weight step, one lift at a time, each confirmed first.",
+    },
+  };
+}
+
+const isKey = (v: unknown): v is SessionKey => typeof v === "string" && (SESSION_ORDER as string[]).includes(v);
+const num = (v: unknown, d: number, min: number, max: number) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : d;
+
+/** Read a stored config, filling anything missing from the default. Never
+ *  throws: a malformed config must not take Today down. */
+export function planConfigOf(raw: unknown): PlanConfig {
+  const d = defaultPlanConfig();
+  if (!raw || typeof raw !== "object") return d;
+  const r = raw as Partial<PlanConfig>;
+  const sch = (r.schedule ?? {}) as Partial<PlanConfig["schedule"]>;
+  const chk = (r.check ?? {}) as Partial<PlanConfig["check"]>;
+  const pro = (r.progression ?? {}) as Partial<PlanConfig["progression"]>;
+  return {
+    version: 1,
+    fullSession: isKey(r.fullSession) ? r.fullSession : d.fullSession,
+    shortSession: r.shortSession === null ? null : isKey(r.shortSession) ? r.shortSession : d.shortSession,
+    homeSession: r.homeSession === null ? null : isKey(r.homeSession) ? r.homeSession : d.homeSession,
+    schedule: {
+      strengthPerWeek: num(sch.strengthPerWeek, d.schedule.strengthPerWeek, 0, 7),
+      minHoursBetween: num(sch.minHoursBetween, d.schedule.minHoursBetween, 0, 168),
+      preferredDays: Array.isArray(sch.preferredDays)
+        ? [...new Set(sch.preferredDays.filter((x) => Number.isInteger(x) && x >= 0 && x <= 6))].sort()
+        : d.schedule.preferredDays,
+    },
+    check: {
+      enabled: typeof chk.enabled === "boolean" ? chk.enabled : d.check.enabled,
+      sessions: Array.isArray(chk.sessions) ? chk.sessions.filter(isKey) : d.check.sessions,
+      question: typeof chk.question === "string" && chk.question.trim() ? chk.question : d.check.question,
+    },
+    progression: {
+      mode: pro.mode === "hold" || pro.mode === "ladder" ? pro.mode : d.progression.mode,
+      requireCheck: typeof pro.requireCheck === "boolean" ? pro.requireCheck : d.progression.requireCheck,
+      atDoseMin: num(pro.atDoseMin, d.progression.atDoseMin, 0, 20),
+      ladder: Array.isArray(pro.ladder) ? pro.ladder.filter(isLadderStep) : d.progression.ladder,
+      afterLadder: typeof pro.afterLadder === "string" ? pro.afterLadder : d.progression.afterLadder,
+    },
+  };
+}
+
+function isLadderStep(v: unknown): v is LadderStep {
+  const s = v as LadderStep;
+  return (
+    !!s &&
+    typeof s.key === "string" &&
+    typeof s.after === "number" &&
+    typeof s.offer === "string" &&
+    !!s.change &&
+    (s.change.kind === "add_exercise" || s.change.kind === "set_sets")
+  );
+}
+
+/** The sessions a plan actually trains, in order: full, short, home. */
+export function planSessions(c: PlanConfig): SessionKey[] {
+  return [c.fullSession, c.shortSession, c.homeSession].filter((k): k is SessionKey => !!k);
+}
+
+/** Every key that counts as a strength session for the weekly floor. Earlier
+ *  phases' gym days still count as full strength sessions. */
+export const STRENGTH_SESSION_KEYS: SessionKey[] = ["R1", "S1", "H1", "L1", "U1", "L2", "U2", "G1"];
+
+const rx = (s: string) => {
+  try {
+    return new RegExp(s, "i");
+  } catch {
+    return /$^/;
+  }
+};
+const findEx = (s: Session, pattern: string) => s.exercises.find((e) => rx(pattern).test(e.name) || rx(pattern).test(e.id));
+
+/** Is this ladder step already part of the full workout? */
+export function ladderApplied(step: LadderStep, full: Session): boolean {
+  if (step.change.kind === "add_exercise") return !!findEx(full, step.change.detect);
+  const ex = findEx(full, step.change.match);
+  return (ex?.sets ?? 0) >= step.change.sets;
+}
+
+/** The workout with this one step applied. Returns null when it can't apply
+ *  (the exercise it changes isn't in the workout). Never mutates. */
+export function applyLadderStep(step: LadderStep, full: Session, newId: string): Session | null {
+  const next: Session = { ...full, exercises: full.exercises.map((e) => ({ ...e })) };
+  if (step.change.kind === "add_exercise") {
+    if (findEx(next, step.change.detect)) return next;
+    const change = step.change;
+    const ex: Exercise = { id: newId, ...change.exercise };
+    const at = change.afterId ? next.exercises.findIndex((e) => e.id === change.afterId) : -1;
+    next.exercises.splice(at >= 0 ? at + 1 : next.exercises.length, 0, ex);
+    return next;
+  }
+  const target = findEx(next, step.change.match);
+  if (!target) return null;
+  target.sets = step.change.sets;
+  return next;
+}
+
+// ─── Preview: what an edit will change, in words ─────────────────────────────
+
+export type PlanDraft = {
+  name: string;
+  focus: string | null;
+  sessions: ProgramSessions;
+  config: PlanConfig;
+};
+
+const DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+function exLine(e: Exercise): string {
+  return `${e.sets} × ${e.reps} @ ${e.target}${e.rest ? `, rest ${e.rest}` : ""}`;
+}
+
+/** Plain-language list of every difference between two versions of a plan.
+ *  This is the preview she reads before anything is saved. */
+export function diffPlan(before: PlanDraft, after: PlanDraft): string[] {
+  const out: string[] = [];
+  if (before.name !== after.name) out.push(`Name: "${before.name}" → "${after.name}"`);
+  if ((before.focus ?? "") !== (after.focus ?? "")) out.push(`Focus: "${before.focus ?? ""}" → "${after.focus ?? ""}"`);
+
+  const b = before.config;
+  const a = after.config;
+  const lbl = (k: SessionKey | null, s: ProgramSessions) => (k ? `${s[k]?.label ?? k} (${k})` : "none");
+  if (b.fullSession !== a.fullSession) out.push(`Full gym workout: ${lbl(b.fullSession, before.sessions)} → ${lbl(a.fullSession, after.sessions)}`);
+  if (b.shortSession !== a.shortSession) out.push(`Short version: ${lbl(b.shortSession, before.sessions)} → ${lbl(a.shortSession, after.sessions)}`);
+  if (b.homeSession !== a.homeSession) out.push(`Home fallback: ${lbl(b.homeSession, before.sessions)} → ${lbl(a.homeSession, after.sessions)}`);
+  if (b.schedule.strengthPerWeek !== a.schedule.strengthPerWeek)
+    out.push(`Weekly floor: ${b.schedule.strengthPerWeek} → ${a.schedule.strengthPerWeek} strength sessions`);
+  if (b.schedule.minHoursBetween !== a.schedule.minHoursBetween)
+    out.push(`Spacing: at least ${b.schedule.minHoursBetween}h → ${a.schedule.minHoursBetween}h between strength sessions`);
+  if (b.schedule.preferredDays.join() !== a.schedule.preferredDays.join()) {
+    const f = (d: number[]) => (d.length ? d.map((i) => DAY[i]).join(", ") : "any day");
+    out.push(`Preferred days: ${f(b.schedule.preferredDays)} → ${f(a.schedule.preferredDays)}`);
+  }
+  if (b.check.enabled !== a.check.enabled) out.push(`Next-morning check: ${b.check.enabled ? "on" : "off"} → ${a.check.enabled ? "on" : "off"}`);
+  if (b.check.sessions.join() !== a.check.sessions.join())
+    out.push(`Check after: ${b.check.sessions.join(", ") || "none"} → ${a.check.sessions.join(", ") || "none"}`);
+  if (b.progression.mode !== a.progression.mode) out.push(`Progression: ${b.progression.mode} → ${a.progression.mode}`);
+  if (b.progression.requireCheck !== a.progression.requireCheck)
+    out.push(`Hold progression without the check: ${b.progression.requireCheck ? "yes" : "no"} → ${a.progression.requireCheck ? "yes" : "no"}`);
+  if (b.progression.atDoseMin !== a.progression.atDoseMin)
+    out.push(`Sessions at a dose before the next step: ${b.progression.atDoseMin} → ${a.progression.atDoseMin}`);
+  const bSteps = new Map(b.progression.ladder.map((s) => [s.key, s]));
+  const aSteps = new Map(a.progression.ladder.map((s) => [s.key, s]));
+  for (const [k, s] of bSteps) if (!aSteps.has(k)) out.push(`Ladder: removed "${s.offer}"`);
+  for (const [k, s] of aSteps) {
+    const old = bSteps.get(k);
+    if (!old) out.push(`Ladder: added after ${s.after} sessions — "${s.offer}"`);
+    else {
+      if (old.after !== s.after) out.push(`Ladder "${k}": offered after ${old.after} → ${s.after} sessions`);
+      if (old.offer !== s.offer) out.push(`Ladder "${k}": wording changed`);
+    }
+  }
+
+  for (const key of SESSION_ORDER) {
+    const s0 = before.sessions[key];
+    const s1 = after.sessions[key];
+    if (!s0 || !s1) continue;
+    if (s0.label !== s1.label) out.push(`${key}: renamed "${s0.label}" → "${s1.label}"`);
+    const m0 = new Map(s0.exercises.map((e) => [e.id, e]));
+    const m1 = new Map(s1.exercises.map((e) => [e.id, e]));
+    for (const [id, e] of m0) if (!m1.has(id)) out.push(`${key}: removed ${e.name} (its logged history stays)`);
+    for (const [id, e] of m1) {
+      const o = m0.get(id);
+      if (!o) {
+        out.push(`${key}: added ${e.name} — ${exLine(e)}`);
+        continue;
+      }
+      const ch: string[] = [];
+      if (o.name !== e.name) ch.push(`name "${o.name}" → "${e.name}"`);
+      if (o.sets !== e.sets) ch.push(`sets ${o.sets} → ${e.sets}`);
+      if (o.reps !== e.reps) ch.push(`reps ${o.reps} → ${e.reps}`);
+      if (o.target !== e.target) ch.push(`weight ${o.target} → ${e.target}`);
+      if ((o.rest ?? "") !== (e.rest ?? "")) ch.push(`rest ${o.rest ?? "—"} → ${e.rest ?? "—"}`);
+      if ((o.tier ?? "A") !== (e.tier ?? "A")) ch.push(`tier ${o.tier ?? "A"} → ${e.tier ?? "A"}`);
+      if ((o.note ?? "") !== (e.note ?? "")) ch.push("note");
+      if (ch.length) out.push(`${key}: ${o.name} — ${ch.join(", ")}`);
+    }
+    const order0 = s0.exercises.map((e) => e.id).filter((id) => m1.has(id));
+    const order1 = s1.exercises.map((e) => e.id).filter((id) => m0.has(id));
+    if (order0.join() !== order1.join()) out.push(`${key}: exercise order changed`);
+  }
+  return out;
+}
+
+/** Base template, structure only — what a brand-new plan starts from. */
+export function baseSessions(): ProgramSessions {
+  const out = {} as ProgramSessions;
+  for (const k of SESSION_ORDER) {
+    const s = SESSIONS[k];
+    out[k] = { ...s, exercises: s.exercises.map((e) => ({ ...e })), cooldown: [...s.cooldown] };
+  }
+  return out;
+}

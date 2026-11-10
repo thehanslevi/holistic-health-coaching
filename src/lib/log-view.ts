@@ -160,7 +160,11 @@ export function sessionView(data: SessionLogData, sessions: ProgramSessions = SE
   const views: (ExerciseView & { sortKey: number })[] = [];
   for (const id of ids) {
     const rec = records[id] ?? null;
-    const found = findIn(sessions, data.sessionKey, id) ?? findIn(SESSIONS, data.sessionKey, id);
+    // Names for exercises the log didn't record come from the fixed code
+    // template first — an editable plan must never rename an old session's
+    // lifts — and from the live plan only for lifts the template never had
+    // (coach-added ones).
+    const found = findIn(SESSIONS, data.sessionKey, id) ?? findIn(sessions, data.sessionKey, id);
     const archived = EXERCISE_ARCHIVE[id];
 
     let name: string;

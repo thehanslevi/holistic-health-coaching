@@ -1,13 +1,7 @@
-import {
-  PROGRESSION_SESSIONS,
-  RESTART_LADDER,
-  STAIRS_CHECK_SESSIONS,
-  isTolerated,
-  type LadderStep,
-  type Session,
-  type StairsResponse,
-} from "@/lib/program";
-import { isSessionLog, type LogRow } from "@/lib/types";
+import { isTolerated, type Session, type StairsResponse } from "@/lib/program";
+import { defaultPlanConfig, ladderApplied, type LadderStep, type PlanConfig } from "@/lib/plan";
+import { sessionModeOf } from "@/lib/log-view";
+import { isSessionLog, type LogRow, type SymptomResponse } from "@/lib/types";
 
 // Where the strength restart stands, derived from the logs every time it's asked.
 //
@@ -22,7 +16,9 @@ import { isSessionLog, type LogRow } from "@/lib/types";
 export type RestartSession = {
   id: string;
   date: string;
+  created_at: string;
   stairs: StairsResponse | null;
+  symptoms: SymptomResponse | null;
 };
 
 export type RestartStatus = {
@@ -38,8 +34,8 @@ export type RestartStatus = {
   /** The latest answered morning was "shakier" and the dose hasn't changed since:
    *  go back to the last dose she tolerated. */
   stepBack: boolean;
-  /** Ladder steps already in the live R1 session. */
-  applied: LadderStep["key"][];
+  /** Ladder steps already in the live full workout. */
+  applied: string[];
   /** Unapplied steps she has earned, in ladder order. Offer only the first. */
   eligible: LadderStep[];
   /** The next unapplied step, earned or not. */
@@ -50,23 +46,31 @@ export type RestartStatus = {
   ladderDone: boolean;
 };
 
-/** Sessions at the current dose needed before the next step is offered. */
-const AT_DOSE_MIN = 2;
-
-function gymSessions(logs: LogRow[], since: string | null): RestartSession[] {
+/**
+ * The plan's full gym sessions since `since`, oldest first. Only FULL sessions
+ * of the plan's full workout count: the short version and the home fallback
+ * never move the progression, whatever they're keyed as.
+ */
+export function gymSessions(logs: LogRow[], since: string | null, config: PlanConfig = defaultPlanConfig()): RestartSession[] {
   return logs
     .filter(
       (r) =>
         isSessionLog(r) &&
-        PROGRESSION_SESSIONS.includes(r.data.sessionKey as never) &&
+        r.data.sessionKey === config.fullSession &&
+        sessionModeOf(r.data) === "full" &&
         (!since || r.logged_at >= since),
     )
     .sort((a, b) => a.logged_at.localeCompare(b.logged_at) || a.created_at.localeCompare(b.created_at))
-    .map((r) => ({
-      id: r.id,
-      date: r.logged_at,
-      stairs: ((r.data as { stairsNextAm?: StairsResponse | null }).stairsNextAm ?? null) || null,
-    }));
+    .map((r) => {
+      const d = r.data as { stairsNextAm?: StairsResponse | null; symptomsNextAm?: SymptomResponse | null };
+      return {
+        id: r.id,
+        date: r.logged_at,
+        created_at: r.created_at,
+        stairs: d.stairsNextAm ?? null,
+        symptoms: d.symptomsNextAm ?? null,
+      };
+    });
 }
 
 export function restartStatus(
@@ -78,9 +82,14 @@ export function restartStatus(
     /** When the R1 dose last changed (ISO timestamp or date): a ladder step
      *  applied, or one undone. Unknown → treated as no change since the start. */
     lastDoseChange?: string | null;
+    /** The plan's rules. Defaults to the Phase 5 restart as shipped. */
+    config?: PlanConfig;
   } = {},
 ): RestartStatus {
-  const sessions = gymSessions(logs, opts.since ?? null);
+  const config = opts.config ?? defaultPlanConfig();
+  const AT_DOSE_MIN = config.progression.atDoseMin;
+  const ladder = config.progression.ladder;
+  const sessions = gymSessions(logs, opts.since ?? null, config);
   const doseChangeDay = opts.lastDoseChange ? opts.lastDoseChange.slice(0, 10) : null;
 
   let toleratedTotal = 0;
@@ -104,8 +113,8 @@ export function restartStatus(
   const stepBack =
     !!latest && latest.stairs === "shakier" && (!doseChangeDay || doseChangeDay <= latest.date);
 
-  const applied = RESTART_LADDER.filter((st) => st.applied(r1)).map((st) => st.key);
-  const unapplied = RESTART_LADDER.filter((st) => !st.applied(r1));
+  const applied = ladder.filter((st) => ladderApplied(st, r1)).map((st) => st.key);
+  const unapplied = ladder.filter((st) => !ladderApplied(st, r1));
   const eligible = stepBack
     ? []
     : unapplied.filter((st) => toleratedTotal >= st.after && toleratedAtDose >= AT_DOSE_MIN);
@@ -135,7 +144,13 @@ export type PendingStairs = { id: string; date: string; sessionKey: string };
  * answer. Only asked from the next day on — the morning after is the point.
  * `today` is the athlete's local calendar date (ISO).
  */
-export function pendingStairChecks(logs: LogRow[], today: string, lookbackDays = 4): PendingStairs[] {
+export function pendingStairChecks(
+  logs: LogRow[],
+  today: string,
+  lookbackDays = 4,
+  config: PlanConfig = defaultPlanConfig(),
+): PendingStairs[] {
+  if (!config.check.enabled) return [];
   const cut = new Date(`${today}T12:00:00Z`);
   cut.setUTCDate(cut.getUTCDate() - lookbackDays);
   const cutIso = cut.toISOString().slice(0, 10);
@@ -143,7 +158,7 @@ export function pendingStairChecks(logs: LogRow[], today: string, lookbackDays =
     .filter(
       (r) =>
         isSessionLog(r) &&
-        STAIRS_CHECK_SESSIONS.includes(r.data.sessionKey as never) &&
+        config.check.sessions.includes(r.data.sessionKey as never) &&
         r.logged_at < today &&
         r.logged_at >= cutIso &&
         !(r.data as { stairsNextAm?: StairsResponse | null }).stairsNextAm,
