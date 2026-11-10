@@ -24,9 +24,12 @@ export type SetContext = {
 
 const norm = (s: string | null | undefined) => (s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 
-/** The identity two sets must share to be compared. */
+/** The identity two sets must share to be compared. Only "per hand" splits on
+ *  load basis: a total (bar or stack) is how every weight was logged before
+ *  basis was recorded, so a stated "total" still compares with old sets. */
 export function compareKey(c: SetContext): string {
-  return [c.exerciseId, norm(c.equipment) || "∅", c.loadBasis ?? "∅", c.side ?? "both", c.variant ?? "∅"].join("|");
+  const basis = c.loadBasis === "per_hand" ? "per_hand" : "∅";
+  return [c.exerciseId, norm(c.equipment) || "∅", basis, c.side ?? "both", c.variant ?? "∅"].join("|");
 }
 
 export type PastSet = {

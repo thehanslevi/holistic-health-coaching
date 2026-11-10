@@ -289,3 +289,11 @@ test("activating A/B can't relabel or hide old sessions", () => {
   assert.deepEqual(after.exercises.map((e) => [e.name, e.sets.map((s) => s.text)]), before.exercises.map((e) => [e.name, e.sets.map((s) => s.text)]));
   assert.equal(SESSIONS.L1.label, "Lower Strength");
 });
+
+test("a stated total compares with old sets (bests carry over); per hand never does", () => {
+  const old = log("2026-09-07", "A", { u1_bench_s0: { reps: "8", weight: "75" } });
+  const now = log("2026-11-12", "A", bench("80"), { u1_bench: { loadBasis: "total", rir: 3 } });
+  assert.deepEqual(sessionPRs([old], now).map((p) => [p.previous, p.top]), [[75, 80]]);
+  assert.equal(lastComparable([old], { exerciseId: "u1_bench", loadBasis: "total" }).sets.length, 1);
+  assert.equal(lastComparable([old], { exerciseId: "u1_bench", loadBasis: "per_hand" }).sets.length, 0);
+});
