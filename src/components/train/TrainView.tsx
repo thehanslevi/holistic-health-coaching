@@ -33,8 +33,9 @@ type Screen =
 export default function TrainView() {
   const { trainIntent, consumeTrainIntent, tab, activePhase, planConfig, sessions } = useApp();
   // The active plan's workouts, by role. Everything else stays reachable below.
+  const rotation = planConfig.sequence.length ? planConfig.sequence : [planConfig.fullSession];
   const roles = [
-    { key: planConfig.fullSession, role: "Gym", mode: "full" as SessionMode },
+    ...rotation.map((key) => ({ key, role: rotation.length > 1 ? `Gym ${key}` : "Gym", mode: "full" as SessionMode })),
     ...(planConfig.shortSession ? [{ key: planConfig.shortSession, role: "Short", mode: "short" as SessionMode }] : []),
     ...(planConfig.homeSession ? [{ key: planConfig.homeSession, role: "Home", mode: "home" as SessionMode }] : []),
   ];
@@ -118,7 +119,7 @@ export default function TrainView() {
                   onClick={() => setScreen({ name: "session", key, mode })}
                   className="p-3.5"
                 >
-                  <div className="display text-[13px] tracking-[0.06em] text-accent">{role} · {key}</div>
+                  <div className="display text-[13px] tracking-[0.06em] text-accent">{role.startsWith("Gym ") ? role : `${role} · ${key}`}</div>
                   <div className="text-sm font-semibold text-ink mt-1 leading-tight">
                     {sess.label}
                   </div>

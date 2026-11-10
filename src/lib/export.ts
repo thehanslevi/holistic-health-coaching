@@ -97,6 +97,7 @@ const COLUMNS = [
   "exercise",
   "planned",
   "set",
+  "set_type",
   "extra_set",
   "side",
   "reps",
@@ -202,12 +203,13 @@ export function logsToCSV(logs: LogRow[], program: ProgramSessions): string {
           wroteAny = true;
           continue;
         }
-        for (const st of ex.sets) {
+        for (const st of [...ex.warmups.map((w) => ({ ...w, warm: true })), ...ex.sets.map((w) => ({ ...w, warm: false }))]) {
           wroteAny = true;
           const s = st.entry;
           rows.push({
             ...exBase,
-            set: st.n,
+            set: st.warm ? `W${st.n}` : st.n,
+            set_type: st.warm ? "warm-up" : "working",
             extra_set: st.extra ? "yes" : "",
             side: s.side ?? "",
             reps: s.reps ?? "",

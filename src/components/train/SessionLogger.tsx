@@ -10,6 +10,7 @@ import {
   FUEL_OPTIONS,
   FUEL_TIMING_OPTIONS,
   PT_CIRCUIT,
+  restRange,
   sessionDuration,
   tierLabel,
   todayISO,
@@ -105,10 +106,13 @@ function RestTimer({
   endsAt,
   onDismiss,
   voice,
+  label,
 }: {
   endsAt: number;
   onDismiss: () => void;
   voice?: boolean;
+  /** The prescribed range, e.g. "2–3 min". */
+  label?: string | null;
 }) {
   const [left, setLeft] = useState(() => Math.ceil((endsAt - Date.now()) / 1000));
 
@@ -135,7 +139,7 @@ function RestTimer({
       aria-label="Dismiss rest timer"
     >
       <div className="max-w-[520px] mx-auto bg-accent text-accent-ink flex items-center justify-between px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-        <span className="display text-[15px] tracking-[0.12em]">Rest</span>
+        <span className="display text-[15px] tracking-[0.12em]">Rest{label ? ` · ${label}` : ""}</span>
         <span className="stat-num text-[28px]">
           {mm}:{ss}
         </span>
@@ -286,7 +290,7 @@ function SkipOrSwap({
 }: {
   ex: Exercise;
   onSkip: (reason: string) => void;
-  onSwap: (name: string) => void;
+  onSwap: (name: string, id?: string) => void;
 }) {
   const [open, setOpen] = useState<null | "skip" | "swap">(null);
   const [name, setName] = useState("");
@@ -302,7 +306,7 @@ function SkipOrSwap({
       </div>
       {open === "skip" && (
         <div className="flex flex-wrap gap-1.5 mt-2">
-          {SKIP_REASONS.map((r) => (
+          {[...(ex.skipReasons ?? []), ...SKIP_REASONS].map((r) => (
             <button
               key={r}
               onClick={() => onSkip(r)}
@@ -313,6 +317,19 @@ function SkipOrSwap({
           ))}
         </div>
       )}
+      {ex.alternatives?.length ? (
+        <div className="flex flex-wrap gap-1.5 mt-2">
+          {ex.alternatives.map((a) => (
+            <button
+              key={a.id}
+              onClick={() => onSwap(a.name, a.id)}
+              className="display text-[11px] tracking-[0.06em] border border-line-strong text-muted px-2.5 py-1.5 cursor-pointer hover:text-accent hover:border-accent"
+            >
+              Do {a.name} instead{a.note ? ` · ${a.note.toLowerCase()}` : ""}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {open === "swap" && (
         <div className="flex items-center gap-2 mt-2">
           <input
@@ -347,8 +364,15 @@ export default function SessionLogger({
   // Resolved, not the code template — this is the workout she actually does, so
   // it has to reflect anything the coach swapped, added, or dropped.
   const { logs, addLog, askCoach, overrides, sessions, activePhase, planConfig } = useApp();
-  const session = sessions[sessionKey];
   const mode: SessionMode = modeProp ?? (sessionKey === "H1" ? "home" : sessionKey === "S1" ? "short" : "full");
+  // The short version of a rotation workout is its core (Tier A) lifts only;
+  // the optional ones aren't offered. Everything below reads this session.
+  const coreOnly = mode === "short" && !planConfig.shortSession && planConfig.shortCoreOnly && sessionKey !== "S1";
+  const fullSession = sessions[sessionKey];
+  const session = useMemo(
+    () => (coreOnly ? { ...fullSession, exercises: fullSession.exercises.filter((e) => (e.tier ?? "A") === "A") } : fullSession),
+    [coreOnly, fullSession],
+  );
 
   // Tier structure of this session: where the essential (Tier A) block ends and
   // whether there's anything past it. Drives the rail, the duration estimate, and
@@ -438,6 +462,17 @@ export default function SessionLogger({
       if (m && m[1] === ex.id) max = Math.max(max, Number(m[2]));
     }
     return Math.max(ex.sets * (ex.side === "each" ? 2 : 1), max + 1);
+  };
+
+  /** Warm-up rows shown for an exercise: the plan's suggestion, or more if she
+   *  added them. */
+  const warmRows = (ex: Exercise) => {
+    let max = -1;
+    for (const k of Object.keys(log.sets)) {
+      const m = k.match(/^(.*)_w(\d+)$/);
+      if (m && m[1] === ex.id) max = Math.max(max, Number(m[2]));
+    }
+    return Math.max(ex.warmupSets ?? 0, max + 1);
   };
 
   // When Begin was pressed — the session's real length, auto-filled at the end
@@ -542,13 +577,36 @@ export default function SessionLogger({
           const existing = l.sets[key];
           if (existing && (existing.reps || existing.weight || existing.duration || existing.assistWeight)) continue;
           const planIdx = ex.side === "each" ? Math.floor(i / 2) : i;
-          const { source, ...entry } = prescribeSet({
+          const { source, ...prescribed } = prescribeSet({
             exercise: ex,
             previous: prev?.data.sets[`${ex.id}_s${planIdx}`] ?? prev?.data.sets[key],
             readiness,
           });
           void source;
+          const entry: SetEntry = { ...prescribed };
           // How the set is done, from the plan: side, hold, band.
+          // "Repeat the load tolerated in A": no number in the target, so start
+          // from the last comparable working weight (same lift, same setup).
+          if (!entry.weight && ex.weighted !== false && !ex.timed && (ex.loadType ?? "external") === "external" && !/\d/.test(ex.target)) {
+            // Only this plan's own workouts: an old phase's leg-press load is
+            // not "the load tolerated in A".
+            const since = activePhase?.activated_on ?? activePhase?.started_on ?? null;
+            const planLogs = logs.filter(
+              (r) => r.kind === "session" && planConfig.sequence.includes((r.data as SessionLogData).sessionKey as SessionKey) && (!since || r.logged_at >= since),
+            );
+            const lc = lastComparable(planLogs, {
+              exerciseId: ex.id,
+              equipment: records[ex.id]?.equipment ?? null,
+              loadBasis: ex.loadBasis ?? null,
+              side: null,
+              variant: null,
+            });
+            const heaviest = lc.sets.reduce((m, p) => (Number(p.entry.weight) > Number(m?.entry.weight ?? 0) ? p : m), lc.sets[0] as PastSet | undefined);
+            if (heaviest?.entry.weight) {
+              entry.weight = heaviest.entry.weight;
+              if (heaviest.entry.unit) entry.unit = heaviest.entry.unit;
+            }
+          }
           const side = ex.side === "L" || ex.side === "R" ? ex.side : ex.side === "each" ? (i % 2 === 0 ? "L" : "R") : undefined;
           // Band and bodyweight work with nothing to carry forward starts at the
           // plan's reps (low end of a range), so "10 reps, 2-sec hold" is one tap.
@@ -597,10 +655,17 @@ export default function SessionLogger({
       ? null
       : Math.max(1, Math.round((Date.now() - startedAtRef.current) / 60000));
 
-  const completeSet = (key: string, isLastSetOfExercise: boolean) => {
+  // Rest runs to the low end of the exercise's prescribed range ("2–3 min" →
+  // 2:00) and shows the range. Warm-up sets don't start a timer.
+  const [restLabel, setRestLabel] = useState<string | null>(null);
+  const completeSet = (key: string, isLastSetOfExercise: boolean, rest?: string) => {
     setDoneSets((d) => {
       const next = { ...d, [key]: !d[key] };
-      if (next[key] && !isLastSetOfExercise) setRestEndsAt(Date.now() + REST_SECONDS * 1000);
+      if (next[key] && !isLastSetOfExercise && !/_w\d+$/.test(key)) {
+        const r = restRange(rest);
+        setRestEndsAt(Date.now() + (r?.min ?? REST_SECONDS) * 1000);
+        setRestLabel(r?.label ?? null);
+      }
       return next;
     });
   };
@@ -625,13 +690,13 @@ export default function SessionLogger({
     // and a skipped exercise keeps no sets.
     const performedSets: Record<string, SetEntry> = {};
     for (const [key, entry] of Object.entries(log.sets)) {
-      const id = key.replace(/_s\d+$/, "");
+      const id = key.replace(/_[sw]\d+$/, "");
       if (skipped.has(id)) continue;
       if (doneSets[key] && (entry.reps || entry.weight || entry.duration || entry.assistWeight || entry.holdSec))
         performedSets[key] = entry;
     }
     // A version choice only means something for a drill she actually did.
-    const doneIds = new Set(Object.keys(performedSets).map((k) => k.replace(/_s\d+$/, "")));
+    const doneIds = new Set(Object.keys(performedSets).map((k) => k.replace(/_[sw]\d+$/, "")));
     const variants = Object.fromEntries(
       Object.entries(log.variants ?? {}).filter(([id]) => doneIds.has(id)),
     );
@@ -715,7 +780,8 @@ export default function SessionLogger({
           {session.label.split(" ").slice(1).join(" ") || session.subtitle.split(" ")[0]}
         </h1>
         <div className="label !text-muted mt-3">
-          {session.subtitle.toUpperCase()} · ≈{duration.normal} min
+          {coreOnly ? "CORE LIFTS ONLY" : session.subtitle.toUpperCase()} · ≈
+          {mode === "full" && planConfig.schedule.targetMinutes ? planConfig.schedule.targetMinutes.join("–") : duration.normal} min
         </div>
         {/* Tier rail — how the session is shaped: essential → useful → optional */}
         {tiered && (
@@ -1060,7 +1126,16 @@ export default function SessionLogger({
             {activeVariant ? activeVariant.reps.toUpperCase() : `${planned.sets} × ${planned.reps.toUpperCase()}`}
           </span>
           {!swappedFrom && <TargetEditor ex={ex} />}
+          {ex.trial && !swappedFrom && !overrides[ex.id] && (
+            <span className="display text-[10px] tracking-[0.1em] border border-hold text-hold px-1.5 py-0.5">Trial range</span>
+          )}
         </div>
+        {ex.trial && !swappedFrom && !overrides[ex.id] && !skipped && (
+          <div className="text-[12px] text-muted leading-snug mt-2">
+            First-session trial, not a limit. After the warm-up: 5+ clean reps left and comfortable → go up a little;
+            fewer than 2 left → go down.
+          </div>
+        )}
         {ex.variants && ex.variants.length > 1 && (
           <div className="mt-3">
             <div className="label !text-[9px] mb-1.5">Which version did you do?</div>
@@ -1195,7 +1270,48 @@ export default function SessionLogger({
         )}
         {!isInfoOnly && !skipped && (
           <div className="mt-6 space-y-3">
-            <div className="label !text-faint">Did</div>
+            {/* Warm-up sets — progressively heavier, well short of fatigue, logged
+                apart from the working sets (never counted as one). */}
+            {(ex.warmupSets ?? 0) > 0 && (
+              <div className="border border-dashed border-line-strong p-2.5 space-y-2">
+                <div className="label !text-[9px]">Warm-up sets · separate from working sets</div>
+                {Array.from({ length: warmRows(ex) }).map((_, i) => {
+                  const key = `${ex.id}_w${i}`;
+                  const entry = log.sets[key] ?? {};
+                  const done = !!doneSets[key];
+                  return (
+                    <div key={key} className={`flex items-end gap-2 ${done ? "opacity-60" : ""}`}>
+                      <span className="label !text-[10px] w-7 pb-3 shrink-0">W{i + 1}</span>
+                      <Stepper value={entry.reps ?? ""} onChange={(v) => setEntry(key, { ...entry, reps: v })} step={1} label="Reps" />
+                      {weighted && (
+                        <Stepper
+                          value={entry.weight ?? ""}
+                          onChange={(v) => setEntry(key, { ...entry, weight: v, unit })}
+                          step={unit === "kg" ? 2.5 : 5}
+                          label={`${unit}${basis === "per_hand" ? " / hand" : ""}`}
+                        />
+                      )}
+                      <button
+                        onClick={() => completeSet(key, true)}
+                        aria-label={`warm-up ${i + 1} done`}
+                        className={`display w-12 h-[46px] mb-[17px] text-[18px] shrink-0 cursor-pointer transition-colors ${
+                          done ? "bg-muted text-bg" : "border border-line-strong text-faint hover:border-accent hover:text-accent"
+                        }`}
+                      >
+                        ✓
+                      </button>
+                    </div>
+                  );
+                })}
+                <button
+                  onClick={() => setEntry(`${ex.id}_w${warmRows(ex)}`, {})}
+                  className="label !text-faint hover:!text-muted cursor-pointer"
+                >
+                  + Warm-up set
+                </button>
+              </div>
+            )}
+            <div className="label !text-faint">Working sets</div>
             {logVoice.supported && (
               <div>
                 <button
@@ -1290,7 +1406,7 @@ export default function SessionLogger({
                       </div>
                     )}
                     <button
-                      onClick={() => completeSet(key, i === rows - 1)}
+                      onClick={() => completeSet(key, i === rows - 1, ex.rest)}
                       aria-label={`set ${i + 1} done`}
                       className={`display w-12 h-[46px] mb-[17px] text-[18px] shrink-0 cursor-pointer transition-colors ${
                         done
@@ -1314,6 +1430,30 @@ export default function SessionLogger({
                 </span>
               )}
             </div>
+            {/* Clean reps left on the last working set — what decides the next
+                weight. Unanswered stays unanswered (the lift then holds). */}
+            {(weighted || isAssisted || loadType === "bodyweight") && (
+              <div>
+                <div className="label !text-[9px] mb-1.5">Clean reps left on the last working set</div>
+                <div className="flex gap-1">
+                  {[5, 4, 3, 2, 1, 0, -1].map((v) => {
+                    const on = rec?.rir === v;
+                    return (
+                      <button
+                        key={v}
+                        onClick={() => setRec(ex.id, { rir: on ? null : v })}
+                        className={`display flex-1 text-[12px] py-1.5 border cursor-pointer ${
+                          on ? "border-accent bg-accent text-accent-ink" : "border-line-strong text-muted hover:text-ink"
+                        }`}
+                      >
+                        {v === 5 ? "5+" : v === -1 ? "✗" : v}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="text-[10px] text-faint mt-1">✗ = form broke. Leave blank if you&apos;re not sure — it stays unrecorded.</div>
+              </div>
+            )}
           </div>
         )}
         {isInfoOnly && ex.note && !showNote && (
@@ -1330,11 +1470,11 @@ export default function SessionLogger({
               setRec(ex.id, { skipped: true, skipReason: reason });
               goTo(idx + 1);
             }}
-            onSwap={(name) => {
+            onSwap={(name, altId) => {
               const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 24) || "sub";
               const known = Object.values(sessions)
                 .flatMap((s) => s.exercises)
-                .find((e) => e.name.toLowerCase() === name.trim().toLowerCase());
+                .find((e) => (altId ? e.id === altId : e.name.toLowerCase() === name.trim().toLowerCase()));
               const id = known && known.id !== ex.id ? known.id : `x_${slug}`;
               setRec(ex.id, { skipped: true, skipReason: `swapped for ${name.trim()}` });
               setRec(id, {
@@ -1370,7 +1510,7 @@ export default function SessionLogger({
         </div>
 
         {restEndsAt && (
-          <RestTimer endsAt={restEndsAt} onDismiss={() => setRestEndsAt(null)} voice={voiceOn} />
+          <RestTimer endsAt={restEndsAt} onDismiss={() => setRestEndsAt(null)} voice={voiceOn} label={restLabel} />
         )}
       </div>
     );

@@ -89,9 +89,9 @@ for (const row of logs.filter(isSessionLog)) {
 
   for (const [name, program] of [["current plan", current], ["hostile plan", hostile]] as const) {
     const v = sessionView(row.data, program);
-    const rendered = v.exercises.reduce((n, e) => n + e.sets.length, 0);
+    const rendered = v.exercises.reduce((n, e) => n + e.sets.length + e.warmups.length, 0);
     const text = formatLogAsText(row, program);
-    const textSets = (text.match(/Set \d+/g) ?? []).length;
+    const textSets = (text.match(/Set \d+|W\d+:/g) ?? []).length;
     const csvRows = parseCSV(logsToCSV([row], program));
     const setCol = csvRows[0].indexOf("set");
     const csvSets = csvRows.slice(1).filter((r) => r[1] === "strength" && r[setCol] !== "").length;

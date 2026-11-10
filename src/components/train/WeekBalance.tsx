@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { computeCycle, nextMove, weekMix, weekMonday } from "@/lib/analytics";
-import { ROLLING_TARGETS } from "@/lib/program";
+import { ROLLING_TARGETS, todayISO } from "@/lib/program";
+import { nextWorkout } from "@/lib/schedule";
 import { useApp } from "@/components/AppShell";
 import HistoryOverlay from "@/components/today/HistoryOverlay";
 
@@ -14,7 +15,7 @@ import HistoryOverlay from "@/components/today/HistoryOverlay";
 type Row = { label: string; done: number; target: number };
 
 export default function WeekBalance() {
-  const { logs, planConfig } = useApp();
+  const { logs, planConfig, sessions, moves } = useApp();
   const [offset, setOffset] = useState(0); // 0 = this week, negative = back
   const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -25,14 +26,23 @@ export default function WeekBalance() {
   // rolling rotation (which session is next) with this week's actual counts.
   const rolling = computeCycle(logs);
   const cur = isCurrent ? mix : weekMix(logs, weekMonday(0));
+  const next = isCurrent
+    ? nextWorkout({ logs, sessions, config: planConfig, moves, today: todayISO() })
+    : null;
   const move = isCurrent
-    ? nextMove({
-        ...rolling,
-        strengthDone: cur.strengthDone,
-        runsDone: cur.runsDone,
-        aerobicDone: cur.aerobicDone,
-        zone2Done: cur.zone2Done,
-      })
+    ? nextMove(
+        {
+          ...rolling,
+          strengthDone: cur.strengthDone,
+          runsDone: cur.runsDone,
+          aerobicDone: cur.aerobicDone,
+          zone2Done: cur.zone2Done,
+        },
+        new Date(),
+        next
+          ? { label: next.label, home: planConfig.homeSession ? sessions[planConfig.homeSession]?.label : null }
+          : undefined,
+      )
     : null;
 
   const rows: Row[] = [

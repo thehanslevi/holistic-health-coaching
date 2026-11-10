@@ -63,6 +63,11 @@ export type PlanConfig = {
   /** Full gym workouts in rotation order. One entry = the same workout every
    *  time (the restart); several = a rotation, next after the last one done. */
   sequence: SessionKey[];
+  /** With no separate short workout: the short version is the NEXT workout's
+   *  core (Tier A) lifts only. */
+  shortCoreOnly: boolean;
+  /** Plain-language rules of the plan, shown with it and given to the coach. */
+  notes: string[];
   schedule: {
     /** Weekly floor: strength sessions per Mon–Sun week. Full, short and home
      *  each count once. */
@@ -71,6 +76,9 @@ export type PlanConfig = {
     minHoursBetween: number;
     /** Preferred weekdays, 0 = Mon … 6 = Sun. Empty = whenever spacing allows. */
     preferredDays: number[];
+    /** Planned length of a full session in minutes, [low, high]. null = use the
+     *  estimate from sets and rests. */
+    targetMinutes: [number, number] | null;
   };
   check: {
     enabled: boolean;
@@ -79,8 +87,16 @@ export type PlanConfig = {
     question: string;
   };
   progression: {
-    /** "ladder" = one confirmed step at a time; "hold" = no changes offered. */
-    mode: "ladder" | "hold";
+    /** "ladder" = one confirmed step at a time from a fixed list;
+     *  "double" = reach the top of the rep range, then the smallest weight step,
+     *  per lift (src/lib/progress.ts); "hold" = no changes offered. */
+    mode: "ladder" | "double" | "hold";
+    /** double: exposures at the top of the range (with minRir) before a step. */
+    exposures: number;
+    /** double: reps in reserve that count as "clean" for progressing. */
+    minRir: number;
+    /** double: reps in reserve that make one exposure enough ("obviously easy"). */
+    easyRir: number;
     /** Hold progression while the next-morning check is unanswered. */
     requireCheck: boolean;
     /** Well-tolerated full sessions at the current dose before the next step. */
@@ -138,16 +154,22 @@ export function defaultPlanConfig(): PlanConfig {
     shortSession: "S1",
     homeSession: "H1",
     sequence: ["R1"],
+    shortCoreOnly: false,
+    notes: [],
     schedule: {
       strengthPerWeek: ROLLING_TARGETS.strength,
       minHoursBetween: ROLLING_TARGETS.minHoursBetweenStrength,
       preferredDays: [],
+      targetMinutes: null,
     },
     check: { enabled: true, sessions: ["R1"], question: STAIRS_QUESTION },
     progression: {
       mode: "ladder",
       requireCheck: true,
       atDoseMin: 2,
+      exposures: 2,
+      minRir: 2,
+      easyRir: 5,
       ladder: RESTART_LADDER_STEPS.map((s) => structuredClone(s)),
       afterLadder:
         "All four main lifts are at two sets. Build toward 12 clean reps per set before adding any weight, then the smallest weight step, one lift at a time, each confirmed first.",
@@ -174,12 +196,17 @@ export function legacyPlanConfig(): PlanConfig {
     shortSession: null,
     homeSession: null,
     sequence: ["L1", "U1", "L2", "U2"],
-    schedule: { strengthPerWeek: 4, minHoursBetween: 0, preferredDays: [] },
+    shortCoreOnly: false,
+    notes: [],
+    schedule: { strengthPerWeek: 4, minHoursBetween: 0, preferredDays: [], targetMinutes: null },
     check: { enabled: false, sessions: [], question: STAIRS_QUESTION },
     progression: {
       mode: "hold",
       requireCheck: false,
       atDoseMin: 2,
+      exposures: 2,
+      minRir: 2,
+      easyRir: 5,
       ladder: [],
       afterLadder: "Loads move by double progression: the weekly proposals on Today.",
     },
@@ -202,12 +229,20 @@ export function planConfigOf(raw: unknown, phaseNumber?: number | null): PlanCon
     shortSession: r.shortSession === null ? null : isKey(r.shortSession) ? r.shortSession : d.shortSession,
     homeSession: r.homeSession === null ? null : isKey(r.homeSession) ? r.homeSession : d.homeSession,
     sequence: Array.isArray(r.sequence) && r.sequence.filter(isKey).length ? r.sequence.filter(isKey) : isKey(r.fullSession) ? [r.fullSession] : d.sequence,
+    shortCoreOnly: typeof r.shortCoreOnly === "boolean" ? r.shortCoreOnly : d.shortCoreOnly,
+    notes: Array.isArray(r.notes) ? r.notes.filter((n): n is string => typeof n === "string" && !!n.trim()) : d.notes,
     schedule: {
       strengthPerWeek: num(sch.strengthPerWeek, d.schedule.strengthPerWeek, 0, 7),
       minHoursBetween: num(sch.minHoursBetween, d.schedule.minHoursBetween, 0, 168),
       preferredDays: Array.isArray(sch.preferredDays)
         ? [...new Set(sch.preferredDays.filter((x) => Number.isInteger(x) && x >= 0 && x <= 6))].sort()
         : d.schedule.preferredDays,
+      targetMinutes:
+        Array.isArray(sch.targetMinutes) && sch.targetMinutes.length === 2 && sch.targetMinutes.every((n) => typeof n === "number" && n > 0)
+          ? [Math.min(...sch.targetMinutes), Math.max(...sch.targetMinutes)]
+          : sch.targetMinutes === null
+            ? null
+            : d.schedule.targetMinutes,
     },
     check: {
       enabled: typeof chk.enabled === "boolean" ? chk.enabled : d.check.enabled,
@@ -215,9 +250,12 @@ export function planConfigOf(raw: unknown, phaseNumber?: number | null): PlanCon
       question: typeof chk.question === "string" && chk.question.trim() ? chk.question : d.check.question,
     },
     progression: {
-      mode: pro.mode === "hold" || pro.mode === "ladder" ? pro.mode : d.progression.mode,
+      mode: pro.mode === "hold" || pro.mode === "ladder" || pro.mode === "double" ? pro.mode : d.progression.mode,
       requireCheck: typeof pro.requireCheck === "boolean" ? pro.requireCheck : d.progression.requireCheck,
       atDoseMin: num(pro.atDoseMin, d.progression.atDoseMin, 0, 20),
+      exposures: num(pro.exposures, d.progression.exposures, 1, 6),
+      minRir: num(pro.minRir, d.progression.minRir, 0, 6),
+      easyRir: num(pro.easyRir, d.progression.easyRir, 1, 10),
       ladder: Array.isArray(pro.ladder) ? pro.ladder.filter(isLadderStep) : d.progression.ladder,
       afterLadder: typeof pro.afterLadder === "string" ? pro.afterLadder : d.progression.afterLadder,
     },
@@ -243,7 +281,38 @@ export function planSessions(c: PlanConfig): SessionKey[] {
 
 /** Every key that counts as a strength session for the weekly floor. Earlier
  *  phases' gym days still count as full strength sessions. */
-export const STRENGTH_SESSION_KEYS: SessionKey[] = ["R1", "S1", "H1", "L1", "U1", "L2", "U2", "G1"];
+export const STRENGTH_SESSION_KEYS: SessionKey[] = ["A", "B", "R1", "S1", "H1", "L1", "U1", "L2", "U2", "G1"];
+
+/**
+ * Phase 6 — full-body A/B (Nov 10, 2026). Alternate A → B, two a week, 48h+
+ * apart, 45–60 min. Short version = the next workout's core four lifts. Each
+ * lift progresses on its own: top of the range at ~2–3 reps in reserve across
+ * two exposures (one if it was obviously easy), smallest practical weight step,
+ * confirmed by her; lower-body steps also need a same/steadier stairs answer.
+ */
+export function phase6Config(notes: string[] = []): PlanConfig {
+  return {
+    version: 1,
+    fullSession: "A",
+    shortSession: null,
+    homeSession: "H1",
+    sequence: ["A", "B"],
+    shortCoreOnly: true,
+    notes,
+    schedule: { strengthPerWeek: 2, minHoursBetween: 48, preferredDays: [], targetMinutes: [45, 60] },
+    check: { enabled: true, sessions: ["A", "B"], question: STAIRS_QUESTION },
+    progression: {
+      mode: "double",
+      requireCheck: true,
+      atDoseMin: 2,
+      exposures: 2,
+      minRir: 2,
+      easyRir: 5,
+      ladder: [],
+      afterLadder: "",
+    },
+  };
+}
 
 const rx = (s: string) => {
   try {
@@ -320,6 +389,11 @@ export function diffPlan(before: PlanDraft, after: PlanDraft): string[] {
   if (b.check.sessions.join() !== a.check.sessions.join())
     out.push(`Check after: ${b.check.sessions.join(", ") || "none"} → ${a.check.sessions.join(", ") || "none"}`);
   if (b.progression.mode !== a.progression.mode) out.push(`Progression: ${b.progression.mode} → ${a.progression.mode}`);
+  if (b.shortCoreOnly !== a.shortCoreOnly) out.push(`Short version = next workout's core lifts: ${b.shortCoreOnly ? "yes" : "no"} → ${a.shortCoreOnly ? "yes" : "no"}`);
+  if ((b.schedule.targetMinutes ?? []).join() !== (a.schedule.targetMinutes ?? []).join())
+    out.push(`Session length: ${b.schedule.targetMinutes?.join("–") ?? "estimate"} → ${a.schedule.targetMinutes?.join("–") ?? "estimate"} min`);
+  if (b.progression.exposures !== a.progression.exposures) out.push(`Exposures at the top of the range before a step: ${b.progression.exposures} → ${a.progression.exposures}`);
+  if (b.notes.join("\n") !== a.notes.join("\n")) out.push("Plan notes changed");
   if (b.progression.requireCheck !== a.progression.requireCheck)
     out.push(`Hold progression without the check: ${b.progression.requireCheck ? "yes" : "no"} → ${a.progression.requireCheck ? "yes" : "no"}`);
   if (b.progression.atDoseMin !== a.progression.atDoseMin)

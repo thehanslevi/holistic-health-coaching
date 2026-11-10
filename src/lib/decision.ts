@@ -1,7 +1,10 @@
 import { STAIRS_OPTIONS, type Session } from "@/lib/program";
+import type { LogRow } from "@/lib/types";
 import { defaultPlanConfig, type LadderStep, type PlanConfig } from "@/lib/plan";
 import { gymSessions, restartStatus, type RestartSession } from "@/lib/restart";
-import type { LogRow } from "@/lib/types";
+import { workoutCalls } from "@/lib/progress";
+import { sessionModeOf } from "@/lib/log-view";
+import { isSessionLog, type SessionLogData } from "@/lib/types";
 
 // What to do at the next full gym session: repeat, reduce, progress — or hold
 // because the feedback that decides it is missing.
@@ -33,6 +36,7 @@ export type Decision = {
   change:
     | { kind: "ladder"; step: LadderStep }
     | { kind: "undo"; changeId: string; summary: string }
+    | { kind: "weight"; exerciseId: string; name: string; direction: "up" | "down"; fromLb: number; toLb: number; toTarget: string }
     | null;
 };
 
@@ -56,8 +60,11 @@ export function decideNext(input: {
   lastLadderChange?: { id: string; summary: string } | null;
   /** Her local date (ISO). */
   today: string;
+  /** The NEXT workout (rep-range plans judge the lifts in it). */
+  next?: Session;
 }): Decision {
   const config = input.config ?? defaultPlanConfig();
+  if (config.progression.mode === "double") return decideDouble({ ...input, config });
   const sessions = gymSessions(input.logs, input.since ?? null, config);
   const last = sessions[sessions.length - 1] ?? null;
   const base = { lastComparable: last, missing: null, change: null } as const;
@@ -152,3 +159,65 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
   reduce: "Reduce",
   hold: "Hold",
 };
+
+// ─── Rep-range plans (Phase 6 A/B) ────────────────────────────────────────────
+
+function decideDouble(input: {
+  logs: LogRow[];
+  full: Session;
+  config: PlanConfig;
+  since?: string | null;
+  today: string;
+  next?: Session;
+}): Decision {
+  const keys = new Set<string>(input.config.sequence);
+  const latest = input.logs
+    .filter((r) => isSessionLog(r) && keys.has(r.data.sessionKey) && sessionModeOf(r.data as SessionLogData) === "full" && (!input.since || r.logged_at >= input.since))
+    .sort((a, b) => b.logged_at.localeCompare(a.logged_at) || b.created_at.localeCompare(a.created_at))[0];
+  const lastComparable: RestartSession | null = latest
+    ? {
+        id: latest.id,
+        date: latest.logged_at,
+        created_at: latest.created_at,
+        stairs: (latest.data as SessionLogData).stairsNextAm ?? null,
+        symptoms: (latest.data as SessionLogData).symptomsNextAm ?? null,
+      }
+    : null;
+  if (!latest) {
+    return {
+      verdict: "repeat",
+      reason: "First time through: the weights are trial ranges. Pick each after its warm-up sets — 5+ clean reps left means go up a little, fewer than 2 means go down.",
+      lastComparable: null,
+      missing: null,
+      change: null,
+    };
+  }
+  const session = input.next ?? input.full;
+  const calls = workoutCalls({ logs: input.logs, session, config: input.config, since: input.since ?? null, today: input.today });
+  const held = calls.filter((c) => c.hold);
+  const withChange = calls.find((c) => c.change);
+  const missingCheck =
+    input.config.check.enabled && !lastComparable?.stairs && latest.logged_at < input.today ? lastComparable : null;
+  if (withChange?.change) {
+    const c = withChange.change;
+    const others = held.length ? ` (${held.length} other lift${held.length === 1 ? "" : "s"} on hold: ${held[0].hold})` : "";
+    return {
+      verdict: c.direction === "up" ? "progress" : "reduce",
+      reason: c.reason + others,
+      lastComparable,
+      missing: missingCheck,
+      change: { kind: "weight", exerciseId: withChange.exerciseId, name: withChange.name, direction: c.direction, fromLb: c.fromLb, toLb: c.toLb, toTarget: c.toTarget },
+    };
+  }
+  if (held.length) {
+    return { verdict: "hold", reason: held[0].hold!, lastComparable, missing: missingCheck, change: null };
+  }
+  const notes = calls.filter((c) => c.exposures.length && c.status).map((c) => c.status);
+  return {
+    verdict: "repeat",
+    reason: notes.length ? `Same weights for ${session.label}. ${notes.slice(0, 2).join(" ")}` : `Same weights for ${session.label}.`,
+    lastComparable,
+    missing: missingCheck,
+    change: null,
+  };
+}

@@ -35,7 +35,10 @@ export type ExerciseView = {
   /** The dose planned that day, if the log recorded it. */
   planned: ExerciseRecord["planned"] | null;
   loadType: NonNullable<ExerciseRecord["loadType"]>;
+  /** Working sets — the only ones that count for volume, PRs, comparisons. */
   sets: SetView[];
+  /** Warm-up sets, logged separately (keys `${id}_w${n}`). */
+  warmups: SetView[];
   skipped: boolean;
   skipReason?: string;
   substitutedFor?: { id: string; name: string };
@@ -49,11 +52,13 @@ export type SessionView = {
   mode: SessionMode;
   planName: string | null;
   exercises: ExerciseView[];
-  /** Every non-empty set in the log. Must equal the sets rendered. */
+  /** Every non-empty set in the log, working + warm-up. Must equal the sets
+   *  rendered. */
   filledSets: number;
 };
 
 const SET_KEY = /^(.*)_s(\d+)$/;
+const WARM_KEY = /^(.*)_w(\d+)$/;
 
 /** Does a logged set carry anything at all? */
 export function isFilled(e: SetEntry | undefined | null): boolean {
@@ -63,12 +68,13 @@ export function isFilled(e: SetEntry | undefined | null): boolean {
   );
 }
 
-/** Group a log's sets by exercise id, in set order. Malformed keys are kept
+/** Group a log's WORKING sets by exercise id, in set order. Warm-up sets
+ *  (`_w` keys) are excluded — see warmupsByExercise. Malformed keys are kept
  *  (as set 1 of an exercise named by the key) rather than dropped. */
 export function setsByExercise(sets: Record<string, SetEntry> | undefined): Map<string, { n: number; key: string; entry: SetEntry }[]> {
   const out = new Map<string, { n: number; key: string; entry: SetEntry }[]>();
   for (const [key, entry] of Object.entries(sets ?? {})) {
-    if (!isFilled(entry)) continue;
+    if (!isFilled(entry) || WARM_KEY.test(key)) continue;
     const m = key.match(SET_KEY);
     const id = m ? m[1] : key;
     const n = m ? Number(m[2]) + 1 : 1;
@@ -93,6 +99,23 @@ function findIn(sessions: ProgramSessions, sessionKey: string, id: string): { ex
   }
   return null;
 }
+
+/** Warm-up sets by exercise id, in order. */
+export function warmupsByExercise(sets: Record<string, SetEntry> | undefined): Map<string, { n: number; key: string; entry: SetEntry }[]> {
+  const out = new Map<string, { n: number; key: string; entry: SetEntry }[]>();
+  for (const [key, entry] of Object.entries(sets ?? {})) {
+    const m = key.match(WARM_KEY);
+    if (!m || !isFilled(entry)) continue;
+    const list = out.get(m[1]) ?? [];
+    list.push({ n: Number(m[2]) + 1, key, entry });
+    out.set(m[1], list);
+  }
+  for (const list of out.values()) list.sort((a, b) => a.n - b.n);
+  return out;
+}
+
+/** The exercise id a set key belongs to, working or warm-up. */
+export const exerciseIdOfKey = (key: string) => key.replace(/_[sw]\d+$/, "");
 
 const unitOf = (e: SetEntry) => e.unit ?? "lb";
 
@@ -154,8 +177,9 @@ export function sessionModeOf(d: Pick<SessionLogData, "mode" | "sessionKey">): S
  */
 export function sessionView(data: SessionLogData, sessions: ProgramSessions = SESSIONS): SessionView {
   const grouped = setsByExercise(data.sets);
+  const warm = warmupsByExercise(data.sets);
   const records = data.exercises ?? {};
-  const ids = new Set<string>([...grouped.keys(), ...Object.keys(records)]);
+  const ids = new Set<string>([...grouped.keys(), ...warm.keys(), ...Object.keys(records)]);
 
   const views: (ExerciseView & { sortKey: number })[] = [];
   for (const id of ids) {
@@ -198,6 +222,13 @@ export function sessionView(data: SessionLogData, sessions: ProgramSessions = SE
       text: setText(entry, loadType, loadBasis),
       extra: !!entry.extra || (plannedSets != null && n > plannedSets),
     }));
+    const warmups: SetView[] = (warm.get(id) ?? []).map(({ n, key, entry }) => ({
+      n,
+      key,
+      entry,
+      text: setText(entry, loadType, loadBasis),
+      extra: false,
+    }));
 
     const variantKey = data.variants?.[id];
     const variantName = variantKey
@@ -224,6 +255,7 @@ export function sessionView(data: SessionLogData, sessions: ProgramSessions = SE
       planned: rec?.planned ?? null,
       loadType,
       sets,
+      warmups,
       skipped: !!rec?.skipped,
       skipReason: rec?.skipReason,
       substitutedFor: rec?.substitutedFor,
@@ -233,14 +265,17 @@ export function sessionView(data: SessionLogData, sessions: ProgramSessions = SE
   }
   views.sort((a, b) => a.sortKey - b.sortKey || a.id.localeCompare(b.id));
 
+  // Old logs didn't record their label; take it from the fixed code template
+  // before the live plan, so editing a plan never relabels past sessions.
   const label =
     data.sessionLabel ??
-    sessions[data.sessionKey as SessionKey]?.label ??
     SESSIONS[data.sessionKey as SessionKey]?.label ??
+    sessions[data.sessionKey as SessionKey]?.label ??
     data.sessionKey;
 
   let filled = 0;
   for (const list of grouped.values()) filled += list.length;
+  for (const list of warm.values()) filled += list.length;
 
   return {
     sessionKey: data.sessionKey,

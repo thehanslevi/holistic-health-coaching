@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client";
 import { todayISO } from "@/lib/program";
-import { addDays, mondayOf } from "@/lib/schedule";
+import { addDays, mondayOf, nextWorkout } from "@/lib/schedule";
 import { coachSummary, liftTrends, weekReview, type LooseWorkout } from "@/lib/weekly";
 import { decideNext, VERDICT_LABEL } from "@/lib/decision";
 import { doseHistory } from "@/lib/plan-history";
@@ -41,7 +41,8 @@ export default function WeeklyReview() {
     const full = sessions[planConfig.fullSession];
     if (!full) return null;
     const h = doseHistory(changes, activePhase?.id ?? null, planConfig.fullSession);
-    return decideNext({ logs, full, config: planConfig, since, ...h, today });
+    const nxt = nextWorkout({ logs, sessions, config: planConfig, today });
+    return decideNext({ logs, full, config: planConfig, since, ...h, today, next: sessions[nxt.sessionKey] });
   }, [logs, sessions, planConfig, changes, activePhase?.id, since, today]);
   const trends = useMemo(() => liftTrends(logs, sessions, planConfig).slice(0, 5), [logs, sessions, planConfig]);
   const summary = useMemo(

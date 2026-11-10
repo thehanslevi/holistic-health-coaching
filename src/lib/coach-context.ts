@@ -7,6 +7,7 @@ import { daysAgoISO, formatAthleteTime, mondayOf, todayISO } from "@/lib/day";
 import {
   PHASE,
   PHASE_MODEL_SUMMARY,
+  ROLLING_RULES,
   SESSION_SEQUENCE,
   nextStrengthSession,
   runTraffic,
@@ -17,6 +18,7 @@ import { computeCycle } from "@/lib/analytics";
 import { restartStatus, restartStatusText } from "@/lib/restart";
 import { planConfigOf } from "@/lib/plan";
 import { decideNext } from "@/lib/decision";
+import { workoutCalls } from "@/lib/progress";
 import { doseHistory, type ProgramChangeLite } from "@/lib/plan-history";
 
 const tierWord = (t?: Tier): string =>
@@ -130,7 +132,7 @@ export async function buildCoachCore(): Promise<string> {
         .order("logged_at", { ascending: false })
         .limit(50),
       db.from("hrl_program_overrides").select("exercise_id, target, note"),
-      db.from("hrl_phases").select("id, phase_number, program_snapshot, started_on, activated_on, config").eq("status", "active").limit(1),
+      db.from("hrl_phases").select("id, name, phase_number, program_snapshot, started_on, activated_on, config").eq("status", "active").limit(1),
       // Every progression session ever logged (small) — the restart ladder counts
       // from the phase start, which can be further back than the 21-day window.
       db
@@ -151,7 +153,7 @@ export async function buildCoachCore(): Promise<string> {
   const lines: string[] = [
     "RIGHT NOW — auto-generated, current as of this message. This is a summary, not the data. You have tools; use them to look at the actual logs, lift histories, run responses, and health series before making a call. Do not answer a question about a trend, a progression, or how something has been going from this block alone — go read it.",
     `Today: ${today} (week starting ${monday})`,
-    `Current program phase: ${PHASE}`,
+    `Current program phase: ${(phaseRes.data?.[0] as { name?: string; phase_number?: number } | undefined)?.name ? `Phase ${(phaseRes.data?.[0] as { phase_number?: number }).phase_number}: ${(phaseRes.data?.[0] as { name?: string }).name}` : PHASE}`,
     "",
     `This week so far: ${sessions.length} strength session(s)${
       sessions.length ? ` (${sessions.map((s) => s.session_key).filter(Boolean).join(", ")})` : ""
@@ -285,13 +287,18 @@ export async function buildCoachCore(): Promise<string> {
   // most recent log — carrying the L1 strength RDL (150 for 5–7) onto the L2
   // hypertrophy day (95 for 10–12), which is both wrong and unsafe. Any load the
   // coach names for the next session must come from HERE, not from the last log.
-  const lastStrengthKey = recent.find(
-    (r) =>
-      r.kind === "session" &&
-      r.session_key &&
-      SESSION_SEQUENCE.includes(r.session_key as SessionKey),
-  )?.session_key as SessionKey | undefined;
-  const nextKey = nextStrengthSession(lastStrengthKey ?? null);
+  // The plan's own rotation (A → B), not a code constant.
+  const activeConfig = planConfigOf(
+    (phaseRes.data?.[0] as { config?: unknown } | undefined)?.config ?? null,
+    (phaseRes.data?.[0] as { phase_number?: number } | undefined)?.phase_number,
+  );
+  const rotation = activeConfig.sequence.length ? activeConfig.sequence : SESSION_SEQUENCE;
+  const lastStrengthIdx = (() => {
+    const r = recent.find((x) => x.kind === "session" && x.session_key && rotation.includes(x.session_key as SessionKey));
+    return r ? rotation.indexOf(r.session_key as SessionKey) : -1;
+  })();
+  const nextKey = rotation[(lastStrengthIdx + 1) % rotation.length];
+  void nextStrengthSession;
   const resolved = resolveProgram(
     (phaseRes.data?.[0] as { program_snapshot?: unknown } | undefined)?.program_snapshot ?? null,
     (ovrRes.data ?? []) as ProgramOverride[],
@@ -333,12 +340,22 @@ export async function buildCoachCore(): Promise<string> {
   if (full) {
     const since = phaseRow?.activated_on ?? phaseRow?.started_on ?? null;
     const progLogs = (progRes.data ?? []) as unknown as LogRow[];
-    const st = restartStatus(progLogs, full, { since, lastDoseChange, config: planConfig });
-    const d = decideNext({ logs: progLogs, full, config: planConfig, since, lastDoseChange, lastLadderChange, today: todayISO() });
+    const d = decideNext({ logs: progLogs, full, config: planConfig, since, lastDoseChange, lastLadderChange, today: todayISO(), next: resolved[nextKey] });
+    if (planConfig.progression.mode === "ladder") {
+      const st = restartStatus(progLogs, full, { since, lastDoseChange, config: planConfig });
+      lines.push("", `PHASE MODEL: ${PHASE_MODEL_SUMMARY}`, restartStatusText(st));
+    } else {
+      const calls = workoutCalls({ logs: progLogs, session: resolved[nextKey] ?? full, config: planConfig, since, today: todayISO() });
+      lines.push(
+        "",
+        "PLAN RULES (hers — apply them, don't invent thresholds):",
+        ...(planConfig.notes.length ? planConfig.notes : ROLLING_RULES).map((n) => `- ${n}`),
+        "",
+        `LIFT-BY-LIFT for the next workout (${nextKey}), computed from her logs:`,
+        ...calls.filter((c) => c.status || c.hold || c.change).map((c) => `- ${c.change ? `${c.change.direction === "up" ? "EARNED" : "STEP DOWN"}: ${c.change.reason}` : c.hold ? `HOLD: ${c.hold}` : c.status}`),
+      );
+    }
     lines.push(
-      "",
-      `PHASE MODEL: ${PHASE_MODEL_SUMMARY}`,
-      restartStatusText(st),
       `- DECISION FOR THE NEXT FULL SESSION (computed from her logs and the plan's rules — offer exactly this; she confirms it in the app): ${d.verdict.toUpperCase()} — ${d.reason}`,
     );
   }

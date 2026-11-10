@@ -56,7 +56,15 @@ export default function NextWorkout() {
     [logs, planConfig, loose, sessions, today],
   );
   const homeKey = planConfig.homeSession;
-  const shortKey = planConfig.shortSession;
+  // The short version: a dedicated short workout, or the next workout's core
+  // (Tier A) lifts only.
+  const shortKey = planConfig.shortSession ?? (planConfig.shortCoreOnly ? next.sessionKey : null);
+  const shortMin = planConfig.shortSession
+    ? next.shortMinutes
+    : planConfig.shortCoreOnly
+      ? sessionDuration(sessions[next.sessionKey]?.exercises ?? []).essential
+      : null;
+  const fullMin = planConfig.schedule.targetMinutes ? planConfig.schedule.targetMinutes.join("–") : String(next.minutes);
   const homeMin = homeKey ? sessionDuration(sessions[homeKey]?.exercises ?? []).normal : null;
 
   const move = async (to: string) => {
@@ -82,8 +90,8 @@ export default function NextWorkout() {
     const full = sessions[planConfig.fullSession];
     if (!full) return null;
     const { lastDoseChange, lastLadderChange } = doseHistory(changes, activePhase?.id ?? null, planConfig.fullSession);
-    return decideNext({ logs, full, config: planConfig, since, lastDoseChange, lastLadderChange, today });
-  }, [logs, sessions, planConfig, changes, activePhase?.id, since, today]);
+    return decideNext({ logs, full, config: planConfig, since, lastDoseChange, lastLadderChange, today, next: sessions[next.sessionKey] });
+  }, [logs, sessions, planConfig, changes, activePhase?.id, since, today, next.sessionKey]);
 
   const whyLine =
     next.why === "moved"
@@ -105,7 +113,7 @@ export default function NextWorkout() {
         </div>
         <div className="display-i text-[34px] text-ink leading-[0.95] mt-2">{next.label}</div>
         <div className="label !text-muted mt-2">
-          {fmtDay(next.date, today).toUpperCase()} · ≈{next.minutes} MIN
+          {fmtDay(next.date, today).toUpperCase()} · ≈{fullMin} MIN
         </div>
 
         <Button
@@ -122,7 +130,8 @@ export default function NextWorkout() {
             disabled={!shortKey}
             onClick={() => shortKey && goTrain({ type: "session", sessionKey: shortKey, mode: "short" })}
           >
-            Short version{next.shortMinutes != null ? ` · ${next.shortMinutes}m` : ""}
+            {planConfig.shortCoreOnly && !planConfig.shortSession ? "Core only" : "Short version"}
+            {shortMin != null ? ` · ${shortMin}m` : ""}
           </Button>
           <Button variant="secondary" size="md" onClick={() => setMoving((m) => !m)}>
             {moving ? "Cancel" : "Move it"}
@@ -223,7 +232,9 @@ const TONE: Record<Decision["verdict"], string> = {
 
 function DecisionCard({ decision }: { decision: Decision }) {
   const { refreshPhase, refreshChanges } = useApp();
-  const stamp = `${decision.verdict}|${decision.lastComparable?.id ?? "none"}|${decision.change?.kind === "ladder" ? decision.change.step.key : ""}`;
+  const stamp = `${decision.verdict}|${decision.lastComparable?.id ?? "none"}|${
+    decision.change?.kind === "ladder" ? decision.change.step.key : decision.change?.kind === "weight" ? `${decision.change.exerciseId}:${decision.change.toLb}` : ""
+  }`;
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -242,7 +253,9 @@ function DecisionCard({ decision }: { decision: Decision }) {
     setErr(null);
     try {
       const body =
-        decision.change?.kind === "ladder"
+        decision.change?.kind === "weight"
+          ? { action: "apply_weight", exercise_id: decision.change.exerciseId, to_target: decision.change.toTarget, reason: decision.reason }
+          : decision.change?.kind === "ladder"
           ? { action: "apply_step", step_key: decision.change.step.key, reason: decision.reason }
           : decision.change?.kind === "undo"
             ? { action: "undo", change_id: decision.change.changeId, reason: decision.reason }
@@ -289,7 +302,9 @@ function DecisionCard({ decision }: { decision: Decision }) {
             <Button size="sm" onClick={confirm} disabled={busy}>
               {busy
                 ? "…"
-                : decision.change?.kind === "ladder"
+                : decision.change?.kind === "weight"
+                  ? `Use ${decision.change.toTarget} next time`
+                  : decision.change?.kind === "ladder"
                   ? "Add this step"
                   : decision.change?.kind === "undo"
                     ? "Step back"

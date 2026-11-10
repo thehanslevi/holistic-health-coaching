@@ -135,7 +135,11 @@ export default function PlansView({ onClose }: { onClose: () => void }) {
                     .join(" · ")}
                   <br />
                   {c.schedule.strengthPerWeek}× a week · {c.schedule.minHoursBetween}h apart · progression:{" "}
-                  {c.progression.mode === "hold" ? "hold" : `${c.progression.ladder.length}-step ladder`}
+                  {c.progression.mode === "hold"
+                    ? "hold"
+                    : c.progression.mode === "double"
+                      ? "rep range, then weight"
+                      : `${c.progression.ladder.length}-step ladder`}
                   {c.check.enabled ? " · next-morning check" : ""}
                 </div>
                 <div className="flex flex-wrap gap-2 mt-3">
@@ -314,6 +318,28 @@ function PlanEditor({ plan, onDone }: { plan: PlanListItem; onDone: (saved: bool
               })}
             </div>
           </div>
+          <Row label="Full session length (min)">
+            <div className="flex items-center gap-1">
+              <Num
+                value={cfg.schedule.targetMinutes?.[0] ?? 0}
+                min={0}
+                max={180}
+                step={5}
+                onChange={(v) => setCfg((c) => ((c.schedule.targetMinutes = v ? [v, Math.max(v, c.schedule.targetMinutes?.[1] ?? v)] : null), c))}
+              />
+              <span className="text-faint">–</span>
+              <Num
+                value={cfg.schedule.targetMinutes?.[1] ?? 0}
+                min={0}
+                max={180}
+                step={5}
+                onChange={(v) => setCfg((c) => ((c.schedule.targetMinutes = v ? [Math.min(v, c.schedule.targetMinutes?.[0] ?? v), v] : null), c))}
+              />
+            </div>
+          </Row>
+          <Row label="Short version = next workout's core lifts">
+            <Toggle on={cfg.shortCoreOnly} onChange={(v) => setCfg((c) => ((c.shortCoreOnly = v), c))} />
+          </Row>
           <div>
             <div className="label !text-[9px] mb-2">Gym rotation (tap in order; one = same workout every time)</div>
             <div className="flex gap-1 flex-wrap">
@@ -438,8 +464,9 @@ function PlanEditor({ plan, onDone }: { plan: PlanListItem; onDone: (saved: bool
       {tab === "progression" && (
         <div className="space-y-4">
           <Row label="Progression">
-            <select value={cfg.progression.mode} onChange={(e) => setCfg((c) => ((c.progression.mode = e.target.value as "ladder" | "hold"), c))} className={`${small} w-40`}>
-              <option value="ladder">One step at a time</option>
+            <select value={cfg.progression.mode} onChange={(e) => setCfg((c) => ((c.progression.mode = e.target.value as "ladder" | "double" | "hold"), c))} className={`${small} w-44`}>
+              <option value="double">Rep range, then weight</option>
+              <option value="ladder">Ladder, one step at a time</option>
               <option value="hold">Hold — offer nothing</option>
             </select>
           </Row>
@@ -454,9 +481,25 @@ function PlanEditor({ plan, onDone }: { plan: PlanListItem; onDone: (saved: bool
               </Row>
             </>
           )}
+          {cfg.progression.mode === "double" && (
+            <>
+              <Row label="Exposures at the top of the range before a step">
+                <Num value={cfg.progression.exposures} min={1} max={6} onChange={(v) => setCfg((c) => ((c.progression.exposures = v), c))} />
+              </Row>
+              <Row label="Clean reps in reserve that count">
+                <Num value={cfg.progression.minRir} min={0} max={6} onChange={(v) => setCfg((c) => ((c.progression.minRir = v), c))} />
+              </Row>
+              <Row label="Reps in reserve that make one exposure enough">
+                <Num value={cfg.progression.easyRir} min={1} max={10} onChange={(v) => setCfg((c) => ((c.progression.easyRir = v), c))} />
+              </Row>
+            </>
+          )}
+          {cfg.progression.mode === "ladder" && (
           <Row label="Good sessions at a dose before the next step">
             <Num value={cfg.progression.atDoseMin} min={0} max={10} onChange={(v) => setCfg((c) => ((c.progression.atDoseMin = v), c))} />
           </Row>
+          )}
+          {cfg.progression.mode === "ladder" && (
           <div>
             <div className="label mb-2">Ladder · applied to {draft.sessions[cfg.fullSession]?.label ?? cfg.fullSession}, one confirmed step at a time</div>
             <div className="space-y-2">
@@ -479,6 +522,16 @@ function PlanEditor({ plan, onDone }: { plan: PlanListItem; onDone: (saved: bool
             <AddStep
               exercises={draft.sessions[cfg.fullSession]?.exercises ?? []}
               onAdd={(step) => setCfg((c) => ((c.progression.ladder = [...c.progression.ladder, step]), c))}
+            />
+          </div>
+          )}
+          <div>
+            <div className="label !text-[9px] mb-1.5">Plan notes (one per line — shown with the plan and given to the coach)</div>
+            <textarea
+              rows={6}
+              value={cfg.notes.join("\n")}
+              onChange={(e) => setCfg((c) => ((c.notes = e.target.value.split("\n").map((l) => l.trim()).filter(Boolean)), c))}
+              className={`${small} w-full resize-y`}
             />
           </div>
         </div>

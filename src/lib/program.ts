@@ -4,8 +4,8 @@
 
 import type { Light } from "@/components/ui";
 
-export const PHASE = "Phase 5: Strength Restart — Twice Weekly, Left Quad PT";
-export const PHASE_DATES = "November 9, 2026 onward";
+export const PHASE = "Phase 6: Full-Body A/B Strength";
+export const PHASE_DATES = "November 10, 2026 onward";
 
 /**
  * Exercise priority within a session (Phase 4 revision, 2026-08-24):
@@ -51,6 +51,21 @@ export type Exercise = {
   holdSec?: string;
   /** Default band for band work, in plain words. */
   band?: string;
+  /** The target is a FIRST-SESSION TRIAL RANGE: pick the load after warming
+   *  up. Not a fixed limit, and not an estimate of lost strength. */
+  trial?: boolean;
+  /** Suggested progressively heavier warm-up sets before the working sets,
+   *  logged separately (never counted as working sets, volume or PRs). */
+  warmupSets?: number;
+  /** Planned alternatives she can do instead, one tap (e.g. a seated row when
+   *  the pulldown's overhead reach hurts). Logged as a substitution. */
+  alternatives?: { id: string; name: string; note?: string }[];
+  /** Reasons offered when she skips it, beyond the general ones. */
+  skipReasons?: string[];
+  /** Body region — lower-body increases wait for the next-morning stairs check. */
+  region?: "lower" | "upper" | "core";
+  /** Smallest practical weight step, in lb (per hand for dumbbells). */
+  increment?: number;
   /**
    * Interchangeable versions of the same drill (e.g. a standing band TKE, or a
    * quad set on the floor when standing feels unsteady). The logger asks which
@@ -69,7 +84,7 @@ export type ExerciseVariant = {
   note?: string;
 };
 
-export type SessionKey = "R1" | "S1" | "H1" | "L1" | "U1" | "L2" | "U2" | "C1" | "G1";
+export type SessionKey = "A" | "B" | "R1" | "S1" | "H1" | "L1" | "U1" | "L2" | "U2" | "C1" | "G1";
 
 export type Session = {
   label: string;
@@ -128,8 +143,82 @@ export const RUN_DURABILITY = [
   { name: "Tibialis Raise", dose: "2–3 × 15–20", note: "Shin strength and ankle control. 2-sec hold at top." },
 ];
 
+// ─── Phase 6: full-body A/B (Nov 10, 2026) ────────────────────────────────────
+// Alternate A → B, two a week, 48h+ apart. The first four lifts are the core
+// session; the last two are optional. Straight sets. Start ~3 clean reps in
+// reserve; every weight is a FIRST-SESSION TRIAL RANGE. Lifts keep the ids they
+// already had, so logged history, comparisons and bests stay attached.
+
+const AB_WARMUP: Exercise = {
+  id: "r1_warmup", name: "Warm-Up — Easy Bike or Flat Treadmill Walk", sets: 1, reps: "5 min", target: "Easy", tier: "A", rest: "—", weighted: false, timed: true,
+  note: "Five easy minutes on the bike or a flat treadmill walk. Check how the left knee feels before anything loads it.",
+};
+const AB_TKE: Exercise = {
+  id: "r1_tke", name: "Left Band Terminal Knee Extension", sets: 1, reps: "10 reps, left only", target: "Light band", tier: "A", rest: "—", weighted: false,
+  loadType: "band", side: "L", holdSec: "2", band: "Light", region: "lower",
+  note: "Band behind the left knee, both feet planted, hand on the rack. Straighten, hold 2 seconds, return slowly. If standing feels unsteady, do the quad set instead — only if it's comfortable — and log which one you did.",
+  variants: [
+    { key: "band_tke", name: "Standing band TKE", reps: "1 × 10, left only, 2-sec hold", note: "Both feet planted, rack for support." },
+    { key: "quad_set", name: "Left quad set (towel)", reps: "6 × 5-sec holds", note: "Only if comfortable. Towel under the left knee, press down, hold 5 seconds." },
+  ],
+};
+const SHOULDER_SKIP = "Shoulder: not comfortable even after grip and range changes";
+const TRIAL_HOW = "Trial range for the first session, not a limit. Pick it after the warm-up sets: 5+ clean reps left and comfortable → go up a little; fewer than 2 left → go down.";
+
+export const AB_SESSIONS: Record<"A" | "B", Session> = {
+  A: {
+    label: "Full Body A",
+    subtitle: "Leg press · bench · RDL · row · optional calf raise + dead bug",
+    exercises: [
+      AB_WARMUP,
+      AB_TKE,
+      { id: "l1_leg_press", name: "Bilateral Leg Press", sets: 2, reps: "8–10 reps", target: "155–175 lb", tier: "A", rest: "2–3 min", trial: true, warmupSets: 2, region: "lower", increment: 10,
+        skipReasons: ["Even a light warm-up felt unreliable"],
+        note: `On the machine where you recently logged 175. ${TRIAL_HOW} If even a light warm-up set feels unreliable, skip it and say why.` },
+      { id: "u1_bench", name: "Barbell Bench Press", sets: 2, reps: "6–8 reps", target: "65–70 lb total", tier: "A", rest: "2–3 min", trial: true, warmupSets: 2, region: "upper", increment: 5, loadBasis: "total",
+        skipReasons: [SHOULDER_SKIP],
+        note: `Total bar weight. Press in a range that's comfortable for the shoulder; adjust grip width or depth first. ${TRIAL_HOW}` },
+      { id: "l2_rdl", name: "Barbell Romanian Deadlift", sets: 2, reps: "8 reps", target: "95–105 lb total", tier: "A", rest: "2–3 min", trial: true, warmupSets: 1, region: "lower", increment: 5, loadBasis: "total",
+        note: `Total bar weight. Hinge, flat back, bar close. ${TRIAL_HOW}` },
+      { id: "u1_row", name: "Seated Machine Row", sets: 2, reps: "10–12 reps", target: "75–85 lb", tier: "A", rest: "90–120 sec", trial: true, warmupSets: 1, region: "upper", increment: 5,
+        note: `Same machine as your previous logs. ${TRIAL_HOW}` },
+      { id: "l1_calf_raise", name: "Calf Raise", sets: 2, reps: "10–15 reps", target: "90–100 lb", tier: "C", rest: "60–90 sec", trial: true, region: "lower", increment: 10,
+        note: "Optional. Only on the machine where you previously used 120 lb — on any other machine, choose by effort and note the machine." },
+      { id: "l2_dead_bug", name: "Dead Bug", sets: 1, reps: "6–8 per side", target: "Bodyweight", tier: "C", rest: "60–90 sec", weighted: false, loadType: "bodyweight", side: "each", region: "core",
+        note: "Optional. Lower back stays on the floor; exhale as the arm and leg reach." },
+    ],
+    cooldown: [],
+  },
+  B: {
+    label: "Full Body B",
+    subtitle: "Leg press · DB press · pulldown · leg curl · optional hip thrust + Pallof",
+    exercises: [
+      AB_WARMUP,
+      AB_TKE,
+      { id: "l1_leg_press", name: "Bilateral Leg Press", sets: 2, reps: "8–10 reps", target: "Repeat the load tolerated in A", tier: "A", rest: "2–3 min", warmupSets: 2, region: "lower", increment: 10,
+        skipReasons: ["Even a light warm-up felt unreliable"],
+        note: "Same machine as A. Start from the load you tolerated in A. If even a light warm-up set feels unreliable, skip it and say why." },
+      { id: "r1_db_bench", name: "Neutral-Grip Dumbbell Bench Press", sets: 2, reps: "8–12 reps", target: "25 lb per hand", tier: "A", rest: "90–120 sec", trial: true, warmupSets: 1, region: "upper", increment: 5, loadBasis: "per_hand",
+        skipReasons: [SHOULDER_SKIP],
+        note: `Weight is per hand. Palms facing each other, lower only as far as the shoulders are comfortable. ${TRIAL_HOW}` },
+      { id: "u2_lat_pull", name: "Neutral-Grip Lat Pulldown", sets: 2, reps: "8–12 reps", target: "70–80 lb", tier: "A", rest: "90–120 sec", trial: true, warmupSets: 1, region: "upper", increment: 5,
+        alternatives: [{ id: "u1_row", name: "Seated Machine Row", note: "If the overhead reach hurts" }],
+        note: `Calibrate to the machine — a different machine is a different number. If reaching overhead hurts, do the seated row instead. ${TRIAL_HOW}` },
+      { id: "l1_leg_curl", name: "Leg Curl", sets: 2, reps: "10–12 reps", target: "55–60 lb", tier: "A", rest: "90–120 sec", trial: true, warmupSets: 1, region: "lower", increment: 5,
+        note: `Same machine as your previous logs. Slow on the way down. ${TRIAL_HOW}` },
+      { id: "l2_hip_thrust", name: "Hip Thrust", sets: 2, reps: "8–12 reps", target: "60 lb", tier: "C", rest: "90–120 sec", trial: true, region: "lower", increment: 5,
+        note: "Optional. Same setup as in October. Ribs down, squeeze at the top, lower with control." },
+      { id: "l1_pallof", name: "Pallof Press", sets: 1, reps: "10 per side", target: "Light cable", tier: "C", rest: "60–90 sec", side: "each", region: "core",
+        note: "Optional. Light enough that your trunk stays completely still." },
+    ],
+    cooldown: [],
+  },
+};
+
 export const SESSIONS: Record<SessionKey, Session> = {
-  // ─── Phase 5: strength restart ──────────────────────────────────────────────
+  A: AB_SESSIONS.A,
+  B: AB_SESSIONS.B,
+  // ─── Phase 5: strength restart (archived Nov 10, 2026) ──────────────────────
   // One workout, done on both gym days. The row and leg curl deliberately reuse
   // their Phase 4 ids (u1_row, l1_leg_curl): same machines, so the logged history
   // and all-time bests stay attached — a restart at 60 lb must read as a restart
@@ -301,23 +390,23 @@ SESSIONS.S1.exercises = SESSIONS.R1.exercises
   .map((e) => ({ ...e }));
 SESSIONS.S1.cooldown = [...SESSIONS.R1.cooldown];
 
-export const SESSION_ORDER: SessionKey[] = ["R1", "S1", "H1", "L1", "U1", "C1", "L2", "U2", "G1"];
+export const SESSION_ORDER: SessionKey[] = ["A", "B", "R1", "S1", "H1", "L1", "U1", "C1", "L2", "U2", "G1"];
 
 /**
  * The sessions this phase actually trains. Everything else in SESSIONS stays so
  * earlier logs keep their labels and exercise names, but it isn't offered as
  * current work — and the progression engines only reason about these.
  */
-export const ACTIVE_SESSIONS: SessionKey[] = ["R1", "S1", "H1"];
+export const ACTIVE_SESSIONS: SessionKey[] = ["A", "B", "H1"];
 
 /** Sessions whose next morning gets the stairs check (the gym workout). */
-export const STAIRS_CHECK_SESSIONS: SessionKey[] = ["R1"];
+export const STAIRS_CHECK_SESSIONS: SessionKey[] = ["A", "B"];
 
 /**
  * Sessions that move the progression. H1 (home fallback) counts toward the
  * weekly strength total but never advances the gym progression.
  */
-export const PROGRESSION_SESSIONS: SessionKey[] = ["R1"];
+export const PROGRESSION_SESSIONS: SessionKey[] = ["A", "B"];
 
 // ─── Rolling training model ──────────────────────────────────────────────────
 //
@@ -326,8 +415,8 @@ export const PROGRESSION_SESSIONS: SessionKey[] = ["R1"];
 // chosen from when the last one happened and how she's recovering — not from what
 // day it is.
 
-/** The strength rotation. Phase 5 is one workout, repeated. */
-export const SESSION_SEQUENCE: SessionKey[] = ["R1"];
+/** The strength rotation. Phase 6 alternates A and B. */
+export const SESSION_SEQUENCE: SessionKey[] = ["A", "B"];
 
 /**
  * Training goals as canonical WEEKLY rates — the authoritative unit. Anything
@@ -355,17 +444,19 @@ export const ROLLING_TARGETS = {
 
 /** One-paragraph description of this phase's model, for the coach. */
 export const PHASE_MODEL_SUMMARY =
-  "Strength restart: the same R1 workout on both gym days, twice a week, at least 48 hours apart. H1 is the home fallback — it counts toward the two weekly strength sessions but never advances the gym progression. Runs are paused for now (see the sequencing rules).";
+  "Full-body A/B: alternate Workout A and Workout B, two strength sessions a week, at least 48 hours apart, ~45–60 minutes. The first four lifts are the core session; the last two are optional. Weights are first-session trial ranges. H1 is the home fallback — it counts toward the two weekly sessions but never advances progression. Runs stay paused while stair descent feels shaky.";
 
 /** Sequencing rules the coach applies when recommending the next session. */
 export const ROLLING_RULES: string[] = [
-  "Two strength sessions a week: the same R1 workout on both gym days, at least 48 hours apart (start to start). Never schedule a second one sooner.",
-  "H1 (home fallback: 8 wall push-ups, 10 supported backpack rows per side at ~5 lb, 10 bodyweight glute bridges — one round) counts toward the two weekly strength sessions but does NOT advance the gym progression.",
-  "Rest 90 seconds between working sets. Start at the LOW end of every weight range. Every set ends with about 3–4 clean reps left in reserve — no grinding, nothing near failure.",
-  "On a different machine, choose the weight by effort, not by matching the number on the stack.",
-  "Stop any exercise that causes knee pain or makes the leg feel less reliable.",
-  "Running, the stair stepper, and loaded lateral step-downs stay OUT while ordinary stair descent still feels shaky.",
-  "Tier A alone is a complete session. The leg curl is Tier B because it's conditional: only if the knee feels comfortable that day.",
+  "Alternate A → B → A, two strength sessions a week, at least 48 hours apart (start to start).",
+  "Straight sets, not a circuit. Rest 2–3 min on leg press, barbell bench and RDL; 90–120 sec on DB press, rows, pulldowns, curls and hip thrusts; 60–90 sec on calf raises and core. Never shorten compound rest to fit the time — offer the core-only version (first four lifts) instead.",
+  "Start around three clean reps in reserve. Every weight is a first-session trial range: after warm-up sets, 5+ clean reps left and comfortable → small increase; fewer than 2 left → reduce.",
+  "Planned and completed weights stay distinct. A machine weight never transfers to different equipment without recalibrating. Barbell weights are total; dumbbell weights are per hand.",
+  "Working-set counts stay as written for the first two weeks. Progress a lift by the smallest practical weight step only after the top of its rep range at ~2–3 reps in reserve across two exposures, with no worse symptoms — and for lower-body lifts, a same or steadier next-morning stairs answer. She confirms every change. No training to failure, no automatic extra sets.",
+  "If even a light leg-press warm-up feels unreliable, she skips it and records why.",
+  "No loaded step-downs or single-leg pressing in this plan. No overhead pressing while end-range shoulder pain persists; press in comfortable ranges, swap the pulldown for a seated row if reaching overhead hurts, and pressing may be omitted if grip and range changes don't make it comfortable.",
+  "Running, the stair stepper and loaded step-downs stay out while ordinary stair descent still feels shaky.",
+  "H1 (home fallback) counts once toward the weekly two and never advances progression.",
 ];
 
 // ─── Restart progression ladder ──────────────────────────────────────────────
@@ -430,6 +521,10 @@ export const RESTART_LADDER: LadderStep[] = [
  * stand down so they can't propose a weight jump the ladder hasn't reached.
  * "double": the usual double-progression proposals.
  */
+// Phase 6 note: progression is driven by the ACTIVE PLAN's own rules
+// (src/lib/plan.ts, src/lib/progress.ts), confirmed by her. "ladder" here keeps
+// the older automatic proposal engines (progression.ts, recalibration.ts)
+// switched off so they can't offer competing weight bumps.
 export const PROGRESSION_MODE: "ladder" | "double" = "ladder";
 
 /** After the ladder: once bench, row, bridge and leg curl are all at two sets,
@@ -456,7 +551,20 @@ function restSeconds(rest?: string): number {
 
 function exerciseSeconds(e: Exercise): number {
   const workPerSet = e.timed ? 50 : 40; // rough per-set execution
-  return e.sets * workPerSet + Math.max(0, e.sets - 1) * restSeconds(e.rest) + 25; // + transition
+  const sides = e.side === "each" ? 2 : 1;
+  const warmups = (e.warmupSets ?? 0) * (40 + 60); // lighter set + a short breather
+  return e.sets * sides * workPerSet + Math.max(0, e.sets - 1) * restSeconds(e.rest) + warmups + 25; // + transition
+}
+
+/** Prescribed rest as a range in seconds ("2–3 min" → 120–180). The rest timer
+ *  runs to the low end and shows the range. null when there's no rest ("—"). */
+export function restRange(rest?: string): { min: number; max: number; label: string } | null {
+  if (!rest || rest.trim() === "—" || /superset/i.test(rest)) return null;
+  const min = rest.match(/(\d+(?:\.\d+)?)\s*(?:[–-]\s*(\d+(?:\.\d+)?))?\s*min/i);
+  if (min) return { min: Number(min[1]) * 60, max: Number(min[2] ?? min[1]) * 60, label: rest };
+  const sec = rest.match(/(\d+)\s*(?:[–-]\s*(\d+))?\s*sec/i);
+  if (sec) return { min: Number(sec[1]), max: Number(sec[2] ?? sec[1]), label: rest };
+  return null;
 }
 
 export type SessionDuration = {

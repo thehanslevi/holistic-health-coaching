@@ -5,19 +5,16 @@ import { formatLogAsText } from "@/lib/format";
 import {
   SESSIONS,
   SESSION_ORDER,
-  SESSION_SEQUENCE,
   ROLLING_TARGETS,
   ROLLING_RULES,
-  ACTIVE_SESSIONS,
   PHASE_MODEL_SUMMARY,
-  RESTART_LADDER,
-  RESTART_AFTER_LADDER,
   runTraffic,
   type SessionKey,
   type Tier,
 } from "@/lib/program";
 import { catalogOf, findExerciseIn } from "@/lib/program-resolve";
-import { applyProgramEdit, getResolvedProgram } from "@/lib/program-server";
+import { applyProgramEdit, getActivePlanConfig, getResolvedProgram } from "@/lib/program-server";
+import { planSessions, type PlanConfig } from "@/lib/plan";
 import { supabase } from "@/lib/supabase";
 import { isRunLog, isSessionLog, type LogRow } from "@/lib/types";
 
@@ -80,7 +77,7 @@ const queryLogs = betaTool({
       },
       session_key: {
         type: "string",
-        enum: ["R1", "H1", "L1", "U1", "L2", "U2", "C1", "G1"],
+        enum: ["A", "B", "R1", "S1", "H1", "L1", "U1", "L2", "U2", "C1", "G1"],
         description:
           "Only return strength sessions of this type. L1 = Lower Strength, U1 = Upper Strength, L2 = Lower Hypertrophy, U2 = Upper Hypertrophy, C1 = Core + Stability, G1 = optional Glute Focus.",
       },
@@ -288,6 +285,27 @@ const getHealthSeries = betaTool({
 
 // ─── get_program ──────────────────────────────────────────────────────────────
 
+/** How the active plan progresses, in the coach's terms. */
+function planProgressionLines(plan: { config: PlanConfig }): string[] {
+  const p = plan.config.progression;
+  if (p.mode === "double") {
+    return [
+      `Progression (rep range, then weight — offer ONE change at a time and apply it only after she says yes; the live per-lift calls are in your RIGHT NOW context):`,
+      `  • a lift earns the smallest practical weight step after the top of its rep range at ${p.minRir}+ clean reps in reserve across ${p.exposures} exposures (or once with ${p.easyRir}+ in reserve), with no worse next-morning symptoms`,
+      `  • lower-body steps also need a same or steadier next-morning stairs answer; a missing answer holds them — never treat it as fine`,
+      `  • fewer than 2 clean reps left → suggest the smallest step down`,
+      `  • set counts don't change; never require failure; weights are first-session trial ranges, not limits`,
+    ];
+  }
+  if (p.mode === "hold") return ["Progression: on hold — offer no changes unless she asks."];
+  return [
+    `Restart progression ladder (offer ONE step at a time, only once earned, and apply it only after she says yes — the stairs answer the morning after each full session earns it):`,
+    ...p.ladder.map((st) => `  • after ${st.after} well-tolerated gym sessions: ${st.offer}`),
+    ...(p.afterLadder ? [`  • then: ${p.afterLadder}`] : []),
+    `  • stairs "shakier" the next morning → return to the last dose she tolerated (undo the most recent step).`,
+  ];
+}
+
 const getProgram = betaTool({
   name: "get_program",
   description:
@@ -297,7 +315,7 @@ const getProgram = betaTool({
     properties: {
       session_key: {
         type: "string",
-        enum: ["R1", "H1", "L1", "U1", "L2", "U2", "C1", "G1"],
+        enum: ["A", "B", "R1", "S1", "H1", "L1", "U1", "L2", "U2", "C1", "G1"],
         description:
           "Which session to detail. Omit to get the weekly schedule and a compact index of every exercise id.",
       },
@@ -308,14 +326,15 @@ const getProgram = betaTool({
     // Resolved, so this reflects any exercise the coach has already swapped in
     // or dropped — not the code template.
     const program = await getResolvedProgram();
+    const plan = await getActivePlanConfig();
 
     if (!session_key) {
       const t = ROLLING_TARGETS;
       const model = [
         `ROLLING MODEL (no fixed weekdays — recommend the next session from the rotation + how she's recovering)`,
         ``,
-        `Current phase: ${PHASE_MODEL_SUMMARY}`,
-        `Strength rotation: ${SESSION_SEQUENCE.join(" → ")}. Current sessions: ${ACTIVE_SESSIONS.join(", ")}. Earlier-phase sessions (${SESSION_ORDER.filter((k) => !ACTIVE_SESSIONS.includes(k)).join(", ")}) are kept for history only — don't prescribe them unless she asks to go back to that program.`,
+        `Current plan: ${plan.name}. ${plan.config.progression.mode === "ladder" ? PHASE_MODEL_SUMMARY : ""}`,
+        `Strength rotation: ${plan.config.sequence.join(" → ")}. Current sessions: ${planSessions(plan.config).join(", ")}${plan.config.shortCoreOnly ? " (short version = the next workout's core lifts only)" : ""}. Other sessions (${SESSION_ORDER.filter((k) => !planSessions(plan.config).includes(k)).join(", ")}) are earlier plans' — kept for history only; don't prescribe them unless she asks to go back to that plan.`,
         ``,
         `Weekly targets — these are RATES PER WEEK, not a count for any fixed window. Scale them yourself to whatever span you're judging:`,
         `  • ${t.strength} strength sessions/week, at least ${t.minHoursBetweenStrength} hours apart`,
@@ -326,13 +345,10 @@ const getProgram = betaTool({
         `Judging pace: count what she ACTUALLY logged over the span you care about (query_logs) and compare to the weekly rate scaled to that span. Example: ${t.strength}/week is about ${Math.round((t.strength * 10) / 7)} across 10 days, so 6 strength sessions in 10 days is on pace — NOT "over." Never read a target as a raw count against a mismatched window.`,
         `Trust the logs over any summary or on-screen number. If a figure you're shown disagrees with what the logs say, the logs win — go with them and say so.`,
         ``,
-        `Sequencing rules:`,
-        ...ROLLING_RULES.map((r) => `  • ${r}`),
+        `Plan rules:`,
+        ...(plan.config.notes.length ? plan.config.notes : ROLLING_RULES).map((r) => `  • ${r}`),
         ``,
-        `Restart progression ladder (offer ONE step at a time, only once earned, and apply it only after she says yes — the stairs answer the morning after each R1 session is what earns it; the live status is in your RIGHT NOW context):`,
-        ...RESTART_LADDER.map((st) => `  • after ${st.after} well-tolerated gym sessions: ${st.offer}`),
-        `  • then: ${RESTART_AFTER_LADDER}`,
-        `  • stairs "shakier" the next morning → return to the last dose she tolerated (undo the most recent step).`,
+        ...planProgressionLines(plan),
       ].join("\n");
       const index = catalogOf(program)
         .map((e) => `  ${e.id} — ${e.name} (${e.sessionKey})`)
@@ -392,7 +408,7 @@ const editProgram = betaTool({
       },
       session_key: {
         type: "string",
-        enum: ["R1", "H1", "L1", "U1", "L2", "U2", "C1", "G1"],
+        enum: ["A", "B", "R1", "S1", "H1", "L1", "U1", "L2", "U2", "C1", "G1"],
         description: "Which session to edit.",
       },
       exercise_id: {

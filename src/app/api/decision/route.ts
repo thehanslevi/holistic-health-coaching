@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAuth, errorResponse } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
-import { applyLadderStepToActivePlan, revertProgramChange } from "@/lib/program-server";
+import { applyLadderStepToActivePlan, applyWeightToActivePlan, revertProgramChange } from "@/lib/program-server";
 import { planConfigOf } from "@/lib/plan";
 
 // She confirms the suggested next step. Three shapes:
@@ -28,6 +28,13 @@ export async function POST(req: NextRequest) {
       const res = await applyLadderStepToActivePlan(step, `Confirmed in the app. ${reason}`);
       if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
       decision = `Progress: ${step.offer}`;
+    } else if (action === "apply_weight") {
+      const exerciseId = String(body?.exercise_id ?? "");
+      const toTarget = String(body?.to_target ?? "").slice(0, 60);
+      if (!exerciseId || !toTarget) return NextResponse.json({ error: "exercise_id and to_target required" }, { status: 400 });
+      const res = await applyWeightToActivePlan(exerciseId, toTarget, `Confirmed in the app. ${reason}`);
+      if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
+      decision = res.summary;
     } else if (action === "undo") {
       const res = await revertProgramChange(String(body?.change_id ?? ""));
       if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });

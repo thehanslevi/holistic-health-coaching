@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client";
-import { SESSIONS, runTraffic } from "@/lib/program";
+import { runTraffic } from "@/lib/program";
 import { kneeScores, sessionView } from "@/lib/log-view";
-import { computeCycle } from "@/lib/analytics";
+import { nextWorkout } from "@/lib/schedule";
 import {
   isRunLog,
   isSessionLog,
@@ -218,14 +218,14 @@ function DayDetail({
   onShiftDay: (dir: 1 | -1) => void;
   onLog: (intent: { type: "session"; sessionKey: string; date: string } | { type: "run"; date: string } | { type: "xtrain"; date: string }) => void;
 }) {
-  const { sessions } = useApp();
+  const { sessions, planConfig, moves } = useApp();
   const [editingId, setEditingId] = useState<string | null>(null);
   const d = parse(date);
   const dayLogs = logs.filter((l) => l.logged_at === date);
   const isToday = date === todayStr;
-  // Rolling model: no weekday schedule. Suggest the next session in the rotation.
-  const nextKey = computeCycle(logs).nextStrength;
-  const nextSession = SESSIONS[nextKey];
+  // The active plan's next workout (rotation + spacing + any move).
+  const nextKey = nextWorkout({ logs, sessions, config: planConfig, moves, today: todayStr }).sessionKey;
+  const nextSession = sessions[nextKey];
 
   const headline = (row: LogRow): { title: string; sub: string; light?: Light } => {
     if (isSessionLog(row)) {

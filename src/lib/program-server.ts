@@ -8,7 +8,7 @@ import {
   type ProgramSessions,
 } from "@/lib/program-resolve";
 import { supabase } from "@/lib/supabase";
-import { applyLadderStep, diffPlan, ladderApplied, planConfigOf, type LadderStep, type PlanDraft } from "@/lib/plan";
+import { applyLadderStep, diffPlan, ladderApplied, planConfigOf, type LadderStep, type PlanConfig, type PlanDraft } from "@/lib/plan";
 import { LADDER_PREFIX } from "@/lib/plan-history";
 import type { ProgramOverride } from "@/lib/types";
 
@@ -492,4 +492,60 @@ export async function applyLadderStepToActivePlan(step: LadderStep, rationale: s
   const { error } = await db.from("hrl_phases").update({ program_snapshot: sessions }).eq("id", phase.id);
   if (error) return { ok: false, error: error.message };
   return { ok: true, summary };
+}
+
+
+/**
+ * Apply ONE confirmed weight step (rep-range plans): set the lift's target to
+ * the new weight in every session of the active plan that has it (the leg press
+ * lives in both A and B), drop its "trial range" tag, and clear any working
+ * override that would mask it. Audited and undoable like any program change.
+ */
+export async function applyWeightToActivePlan(exerciseId: string, toTarget: string, rationale: string): Promise<EditResult> {
+  const phase = await fetchActivePhaseRow();
+  if (!phase) return { ok: false, error: "No active plan." };
+  const sessions = normalizeSnapshot(phase.program_snapshot);
+  let name = "";
+  let from = "";
+  const touched: SessionKey[] = [];
+  for (const key of SESSION_ORDER) {
+    const ex = sessions[key].exercises.find((e) => e.id === exerciseId);
+    if (!ex) continue;
+    const config = planConfigOf(phase.config, phase.phase_number);
+    const inPlan = [config.fullSession, ...config.sequence, config.shortSession, config.homeSession].includes(key);
+    if (!inPlan) continue;
+    name = ex.name;
+    from = ex.target;
+    ex.target = toTarget;
+    delete ex.trial;
+    touched.push(key);
+  }
+  if (!touched.length) return { ok: false, error: "That lift isn't in the active plan." };
+  const db = supabase();
+  const summary = `Progression · ${name}: ${from} → ${toTarget}`;
+  const { error: logError } = await db.from("hrl_program_changes").insert({
+    session_key: touched[0],
+    summary,
+    rationale,
+    source: "manual",
+    before_snapshot: phase.program_snapshot,
+    before_config: phase.config,
+    phase_id: phase.id,
+  });
+  if (logError) return { ok: false, error: logError.message };
+  const { error } = await db.from("hrl_phases").update({ program_snapshot: sessions }).eq("id", phase.id);
+  if (error) return { ok: false, error: error.message };
+  // A working override on this lift would hide the confirmed target.
+  await db.from("hrl_program_overrides").delete().eq("exercise_id", exerciseId);
+  return { ok: true, summary };
+}
+
+
+/** The active plan's name and rules (server). */
+export async function getActivePlanConfig(): Promise<{ name: string; config: PlanConfig }> {
+  const { data } = await supabase().from("hrl_phases").select("name, config, phase_number").eq("status", "active").maybeSingle();
+  return {
+    name: (data?.name as string | undefined) ?? "Current plan",
+    config: planConfigOf(data?.config ?? null, data?.phase_number as number | undefined),
+  };
 }

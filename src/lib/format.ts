@@ -60,7 +60,7 @@ function formatSessionLog(data: SessionLogData, sessions: ProgramSessions = SESS
   const kneeLine = knee.legacyDefault
     ? "Knee: not recorded"
     : `Knee: ${knee.start ?? "—"}/10 → ${knee.end ?? "—"}/10${knee.start == null || knee.end == null ? " (— = not recorded)" : ""}`;
-  const asksStairs = STAIRS_CHECK_SESSIONS.includes(data.sessionKey as SessionKey) || data.mode === "full";
+  const asksStairs = STAIRS_CHECK_SESSIONS.includes(data.sessionKey as SessionKey) || (data.schemaVersion === 2 && data.mode === "full");
   const lines = [
     `SESSION LOG — ${sessionLabel}`,
     `Date: ${data.date}`,
@@ -100,11 +100,12 @@ function formatSessionLog(data: SessionLogData, sessions: ProgramSessions = SESS
       lines.push(`${head}: SKIPPED${ex.skipReason ? ` (${ex.skipReason})` : ""}${planned ? ` — planned ${planned}` : ""}`);
       continue;
     }
-    if (!ex.sets.length) {
+    if (!ex.sets.length && !ex.warmups.length) {
       if (planned) lines.push(`${head}: not done — planned ${planned}`);
       continue;
     }
-    const done = ex.sets.map((st) => `Set ${st.n}${st.extra ? " (extra)" : ""}: ${st.text}`).join(" | ");
+    const warm = ex.warmups.length ? `warm-up ${ex.warmups.map((w) => `W${w.n}: ${w.text}`).join(", ")} | ` : "";
+    const done = warm + (ex.sets.length ? ex.sets.map((st) => `Set ${st.n}${st.extra ? " (extra)" : ""}: ${st.text}`).join(" | ") : "no working sets");
     lines.push(`${head}: ${done}${planned ? `  ‹planned ${planned}›` : ""}`);
   }
   lines.push("---");

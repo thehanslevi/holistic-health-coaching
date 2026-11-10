@@ -396,7 +396,7 @@ export type RowAction =
 
 export type PlannedRow = ParsedWorkout & RowAction;
 
-const STRENGTH_KEYS = new Set(["R1", "S1", "H1", "L1", "U1", "L2", "U2", "G1", "C1"]);
+const STRENGTH_KEYS = new Set(["A", "B", "R1", "S1", "H1", "L1", "U1", "L2", "U2", "G1", "C1"]);
 
 export function planImport(
   workouts: ParsedWorkout[],

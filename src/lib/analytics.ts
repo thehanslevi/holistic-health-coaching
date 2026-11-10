@@ -38,7 +38,8 @@ export function loggedExercises(
   for (const row of logs) {
     if (!isSessionLog(row)) continue;
     for (const [key, entry] of Object.entries(row.data.sets)) {
-      if (entry.weight) seen.add(key.replace(/_s\d+$/, ""));
+      // Working sets only: warm-ups (_w keys) never chart as a lift.
+      if (entry.weight && /_s\d+$/.test(key)) seen.add(key.replace(/_s\d+$/, ""));
     }
   }
   const out: { id: string; name: string }[] = [];
@@ -86,7 +87,8 @@ export function weeklyVolume(logs: LogRow[]): WeekPoint[] {
   for (const row of logs) {
     if (!isSessionLog(row)) continue;
     let vol = 0;
-    for (const entry of Object.values(row.data.sets)) {
+    for (const [key, entry] of Object.entries(row.data.sets)) {
+      if (!/_s\d+$/.test(key)) continue; // warm-ups aren't training volume
       const reps = Number(entry.reps);
       const weight = Number(entry.weight);
       if (reps && weight) vol += reps * weight;
@@ -171,7 +173,8 @@ export function exerciseMax(
 /** Total volume (reps × lbs) of one session payload */
 export function sessionVolume(data: SessionLogData): number {
   let vol = 0;
-  for (const entry of Object.values(data.sets)) {
+  for (const [key, entry] of Object.entries(data.sets)) {
+    if (!/_s\d+$/.test(key)) continue; // warm-ups aren't training volume
     const reps = Number(entry.reps);
     const weight = Number(entry.weight);
     if (reps && weight) vol += reps * weight;
@@ -460,7 +463,7 @@ export type TrainingCycle = {
   strengthSpacingOk: boolean;
 };
 
-const STRENGTH_KEYS = new Set<SessionKey>(["R1", "H1", "L1", "U1", "L2", "U2", "G1"]);
+const STRENGTH_KEYS = new Set<SessionKey>(["A", "B", "R1", "S1", "H1", "L1", "U1", "L2", "U2", "G1"]);
 
 /**
  * When a strength session started. The saved row's created_at is roughly when
@@ -703,7 +706,12 @@ export function activeDaysInWindow(logs: LogRow[], days: number, now: Date = new
 // or restriction framing. Returns null when the week is already well-shaped.
 export type NextMove = { tag: string; text: string } | null;
 
-export function nextMove(c: TrainingCycle, now: Date = new Date()): NextMove {
+export function nextMove(
+  c: TrainingCycle,
+  now: Date = new Date(),
+  /** The plan's next workout and home fallback, by name. */
+  next?: { label: string; home?: string | null },
+): NextMove {
   // Only nudge a run when the phase actually programs one. In the strength
   // restart runs are paused, so the app must not suggest one.
   if (c.runTarget > 0 && c.runsDone === 0) {
@@ -720,10 +728,9 @@ export function nextMove(c: TrainingCycle, now: Date = new Date()): NextMove {
         text: `${gap} more strength session${gap === 1 ? "" : "s"} this week. The next one opens ${formatOpensAt(c.nextStrengthAt, now)}, 48 hours after the last.`,
       };
     }
-    const where =
-      c.nextStrength === "R1"
-        ? "the R1 restart workout at the gym, or the H1 home round if you can't get there"
-        : `${c.nextStrength} is next in the rotation`;
+    const where = next
+      ? `${next.label} at the gym${next.home ? `, or the ${next.home.toLowerCase()} if you can't get there` : ""}`
+      : `${c.nextStrength} is next in the rotation`;
     return {
       tag: "lift",
       text: `${gap} more strength session${gap === 1 ? "" : "s"} rounds out your week — ${where}.`,
