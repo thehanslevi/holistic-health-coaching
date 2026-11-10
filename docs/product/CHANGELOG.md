@@ -3,17 +3,31 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
-## 2026-11-10 · v6.0 — Full-body A/B strength program (built; awaiting deploy + switch)
+## 2026-11-10 · v6.0 — Full-body A/B strength program (LIVE)
 
 Brief: replace the light restart routine (one-set curls, bodyweight bridges)
 with a full-body A/B program; keep completed sessions, bests and features.
 
-**Status:** code committed and pushed (48bf99a); migration 0010 applied
-(additive). **Not deployed and not active** — the production deploy needs an
-explicit go. Activation must follow the deploy (older builds don't know
-sessions A/B): `scripts/seed-phase6.ts --activate <app url>` creates the plan
-(inactive) and switches to it through the app's own route. The Restart plan
-stays active until then.
+**Status: live and active since 2026-11-10.** Deployed (hrl-nfgshw7sh), then
+the plan was created and switched to through the app's own route
+(`scripts/seed-phase6.ts --activate`). Strength Restart is archived with its 6
+saved working targets (restorable by reactivating it); A/B starts with none.
+Verified after the switch: all 65 workout logs byte-identical to the
+pre-switch backup and to the first backup of the day; every logged set still
+renders and exports; production Today shows "Full Body A · ≈45–60 min" with
+Core only / Move it / home fallback; Train shows Gym A, Gym B, Home; Workout
+A's leg press shows the planned dose, trial-range label, W1/W2 warm-up rows,
+reps-in-reserve, the knee skip reason and a "Rest · 2–3 min" timer.
+
+Two fixes found while checking the live app:
+- **Deployed (hrl-9ppigp8a9):** on trial-range lifts, a load from before this
+  plan (leg press 12×210 in September) showed as a one-tap Copy; it's now
+  reference only.
+- **Committed, NOT deployed (79846ab, needs a go):** stating "total" on barbell
+  lifts stopped bench/RDL comparing with their history (old logs never recorded
+  a basis). Fix: only per hand splits comparisons. Until deployed, cross-plan
+  bests for bench/RDL aren't compared; nothing is stored wrong — the comparison
+  happens at read time, so deploying fixes it retroactively.
 
 ### The program (as data in the plan, seeded from `program.ts`)
 - **A:** leg press 2×8–10 @155–175 · barbell bench 2×6–8 @65–70 total · barbell
@@ -58,7 +72,7 @@ stays active until then.
 - Dry run of the plan that activation will create matches the prescription.
 
 ### Open
-- Deploy + switch (needs her go). After switching: run the live history check.
+- Deploy 79846ab (bests comparison fix).
 - Three references aren't in Volt's logs: the leg press "recently logged 175",
   the calf raise "previously 120", the hip thrust "60 in October" (those were
   likely watch-only sessions). The notes carry them; name the machine the first
