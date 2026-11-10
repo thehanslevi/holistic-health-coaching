@@ -131,9 +131,11 @@ export function Chip({
 
 // ─── Traffic light ────────────────────────────────────────────────────────────
 
-export type Light = "green" | "yellow" | "red";
+/** "none" = no reading. A blank is never a green light. */
+export type Light = "green" | "yellow" | "red" | "none";
 
-const LIGHT_META: Record<Light, { tone: "go" | "hold" | "stop"; label: string }> = {
+const LIGHT_META: Record<Light, { tone: "go" | "hold" | "stop" | "neutral"; label: string }> = {
+  none: { tone: "neutral", label: "No AM check" },
   green: { tone: "go", label: "Green" },
   yellow: { tone: "hold", label: "Yellow" },
   red: { tone: "stop", label: "Red" },
@@ -145,7 +147,7 @@ export function TrafficLight({ light, label }: { light: Light; label?: string })
     <Chip tone={meta.tone}>
       <span
         className={`w-1.5 h-1.5 ${
-          light === "green" ? "bg-go" : light === "yellow" ? "bg-hold" : "bg-stop"
+          light === "green" ? "bg-go" : light === "yellow" ? "bg-hold" : light === "red" ? "bg-stop" : "border border-faint"
         }`}
       />
       {label ?? meta.label}

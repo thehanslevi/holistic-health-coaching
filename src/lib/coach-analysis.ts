@@ -71,9 +71,9 @@ export function buildCoachAnalysis(logs: LogRow[], health: HealthRow[]): string 
     out.push("", "RUN + JOINTS:");
     for (const r of runs) {
       const t = runTraffic(r.amKnee, r.amAnkle);
-      if (r.amKnee >= 3 || r.amAnkle >= 3) anyFlag = true;
+      if ((r.amKnee ?? 0) >= 3 || (r.amAnkle ?? 0) >= 3) anyFlag = true;
       out.push(
-        `- ${r.date}: ${r.dist || "?"} mi, next-AM knee ${r.amKnee}/ankle ${r.amAnkle} (${t.light})`,
+        `- ${r.date}: ${r.dist || "?"} mi, next-AM knee ${r.amKnee ?? "not recorded"}/ankle ${r.amAnkle ?? "not recorded"} (${t.light === "none" ? "no next-morning check" : t.light})`,
       );
     }
   }

@@ -28,7 +28,7 @@ export type PrescribedExercise = {
   /** true → logged as a duration rather than reps. */
   timed?: boolean;
   /** "assistance" → the load is help being given, so lower is harder. */
-  loadType?: "external" | "assistance" | "bodyweight" | "timed";
+  loadType?: "external" | "assistance" | "bodyweight" | "band" | "timed";
 };
 
 export type LoggedSet = {

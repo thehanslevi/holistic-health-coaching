@@ -1,5 +1,6 @@
-import { SESSIONS, STAIRS_CHECK_SESSIONS, STAIRS_OPTIONS, runTraffic, type SessionKey } from "@/lib/program";
+import { SESSIONS, STAIRS_CHECK_SESSIONS, STAIRS_OPTIONS, parseScore, runTraffic, type SessionKey } from "@/lib/program";
 import type { ProgramSessions } from "@/lib/program-resolve";
+import { MODE_LABEL, kneeScores, plannedText, sessionView } from "@/lib/log-view";
 import {
   isRunLog,
   isSessionLog,
@@ -35,59 +36,76 @@ function fuelLine(f: PreFuel | undefined): string | null {
   return t ? `${s}, ${t}` : s;
 }
 
+const SYMPTOM_LABEL: Record<string, string> = {
+  none: "no symptoms",
+  mild: "mild symptoms",
+  more: "more than mild symptoms",
+};
+
+/** Watch-only strength: a Health/Watch workout with no lift detail behind it. */
+export function isWatchOnlyStrength(d: { modality?: string; source_workout?: string }): boolean {
+  return !!d.source_workout && /strength|functional|core|cross ?training/i.test(d.modality ?? "");
+}
+
 function formatSessionLog(data: SessionLogData, sessions: ProgramSessions = SESSIONS): string {
+  // Built from the log itself (log-view.ts), so retired lifts, trimmed set
+  // counts and plan changes never hide what was recorded.
+  const view = sessionView(data, sessions);
   const session = sessions[data.sessionKey as SessionKey];
-  const sessionLabel = session
-    ? `${session.label}: ${session.subtitle}`
-    : data.sessionKey;
+  const sessionLabel = session && !data.sessionLabel ? `${view.label}: ${session.subtitle}` : view.label;
   const rirLabel = (v: number) =>
     v < 0 ? "failed / form broke" : v === 0 ? "0 — nothing left" : `${v}`;
   const fuel = fuelLine(data.preFuel);
+  const knee = kneeScores(data);
+  const kneeLine = knee.legacyDefault
+    ? "Knee: not recorded"
+    : `Knee: ${knee.start ?? "—"}/10 → ${knee.end ?? "—"}/10${knee.start == null || knee.end == null ? " (— = not recorded)" : ""}`;
+  const asksStairs = STAIRS_CHECK_SESSIONS.includes(data.sessionKey as SessionKey) || data.mode === "full";
   const lines = [
     `SESSION LOG — ${sessionLabel}`,
     `Date: ${data.date}`,
+    view.planName || data.mode ? `Plan: ${view.planName ?? "—"} · ${MODE_LABEL[view.mode]}` : null,
     data.durationMin != null ? `Duration: ${data.durationMin} min` : null,
     fuel ? `Pre-training fuel: ${fuel}` : null,
-    `Knee: ${data.kneeStart}/10 → ${data.kneeEnd}/10`,
+    kneeLine,
     data.stairsNextAm
       ? `Left knee on stairs next morning: ${STAIRS_OPTIONS.find((o) => o.value === data.stairsNextAm)?.label ?? data.stairsNextAm}`
-      : STAIRS_CHECK_SESSIONS.includes(data.sessionKey as SessionKey)
+      : asksStairs
         ? "Left knee on stairs next morning: not answered yet"
         : null,
-    `Bike warm-up: ${data.bikeMin} min`,
+    data.symptomsNextAm
+      ? `Next-morning knee symptoms: ${SYMPTOM_LABEL[data.symptomsNextAm] ?? data.symptomsNextAm}`
+      : data.stairsNextAm
+        ? "Next-morning knee symptoms: not answered"
+        : null,
+    data.bikeMin ? `Bike warm-up: ${data.bikeMin} min` : null,
     data.sessionRPE != null ? `Session RPE: ${data.sessionRPE}/10` : null,
     data.lastSetRIR != null ? `Last hard set — reps in reserve: ${rirLabel(data.lastSetRIR)}` : null,
-    `PT Circuit: ${data.ptDone ? "Done" : "Not logged"}`,
-    `Exercise Therapy: ${data.exerciseTherapyDone ? "Done" : "Not logged"}`,
+    data.schemaVersion === 2 ? null : `PT Circuit: ${data.ptDone ? "Done" : "Not logged"}`,
+    data.schemaVersion === 2 ? null : `Exercise Therapy: ${data.exerciseTherapyDone ? "Done" : "Not logged"}`,
+    data.linkedWorkout
+      ? `Watch: ${data.linkedWorkout.durationMin ?? "?"} min${data.linkedWorkout.avgHr ? ` · avg HR ${data.linkedWorkout.avgHr}` : ""} (linked)`
+      : null,
     "---",
   ].filter(Boolean) as string[];
-  if (session) {
-    session.exercises.forEach((ex) => {
-      const setStrs = Array.from({ length: ex.sets }, (_, i) => {
-        const s = data.sets[`${ex.id}_s${i}`] || {};
-        if (ex.timed) {
-          return s.duration
-            ? `Set ${i + 1}: ${s.duration}${ex.weighted && s.weight ? ` × ${s.weight} lbs` : ""}`
-            : null;
-        }
-        // Assistance is spelled out, never as "× N lbs" — the machine is taking
-        // weight off her, and a reader who mistakes the two reads progress
-        // backwards.
-        if (ex.loadType === "assistance") {
-          return s.reps || s.assistWeight
-            ? `Set ${i + 1}: ${s.reps ?? "?"} reps${
-                s.assistWeight ? ` × ${s.assistWeight} lb assistance` : " (assistance not logged)"
-              }`
-            : null;
-        }
-        return s.reps || s.weight
-          ? `Set ${i + 1}: ${s.reps ?? "?"}${ex.weighted !== false ? ` reps × ${s.weight ?? "?"} lbs` : " reps"}`
-          : null;
-      }).filter(Boolean);
-      const variant = ex.variants?.find((v) => v.key === data.variants?.[ex.id]);
-      if (setStrs.length)
-        lines.push(`${ex.name}${variant ? ` [version done: ${variant.name}]` : ""}: ${setStrs.join(" | ")}`);
-    });
+  for (const ex of view.exercises) {
+    const planned = plannedText(ex.planned);
+    const tags = [
+      ex.variantName ? `version done: ${ex.variantName}` : null,
+      ex.record?.equipment ? `on: ${ex.record.equipment}` : null,
+      ex.substitutedFor ? `in place of ${ex.substitutedFor.name}` : null,
+    ].filter(Boolean);
+    const head = `${ex.name}${tags.length ? ` [${tags.join("; ")}]` : ""}`;
+    if (ex.skipped) {
+      lines.push(`${head}: SKIPPED${ex.skipReason ? ` (${ex.skipReason})` : ""}${planned ? ` — planned ${planned}` : ""}`);
+      continue;
+    }
+    if (!ex.sets.length) {
+      if (planned) lines.push(`${head}: not done — planned ${planned}`);
+      continue;
+    }
+    const done = ex.sets.map((st) => `Set ${st.n}${st.extra ? " (extra)" : ""}: ${st.text}`).join(" | ");
+    lines.push(`${head}: ${done}${planned ? `  ‹planned ${planned}›` : ""}`);
   }
   lines.push("---");
   if (data.cooldownCount)
@@ -96,11 +114,19 @@ function formatSessionLog(data: SessionLogData, sessions: ProgramSessions = SESS
   return lines.join("\n");
 }
 
+/** "3/10", or "not recorded" for a blank — never a silent 0. */
+function scoreText(v: string | number | null | undefined): string {
+  const n = parseScore(v);
+  return n == null ? "not recorded" : `${n}/10`;
+}
+
 export function formatLogAsText(row: LogRow, sessions: ProgramSessions = SESSIONS): string {
   if (isXtrainLog(row)) {
     const d = row.data;
     return [
-      `CROSS-TRAINING LOG — ${d.modality}`,
+      isWatchOnlyStrength(d)
+        ? `WATCH-ONLY STRENGTH — ${d.modality} (Apple Watch; no exercises, sets or weights recorded)`
+        : `CROSS-TRAINING LOG — ${d.modality}`,
       `Date: ${d.date}`,
       d.duration ? `Duration: ${d.duration} min` : null,
       d.intensity ? `Intensity: ${d.intensity}` : null,
@@ -122,11 +148,11 @@ export function formatLogAsText(row: LogRow, sessions: ProgramSessions = SESSION
       `Distance: ${d.run_dist} miles | Time: ${d.run_time}`,
       surface ? `Surface: ${surface}` : null,
       fuel ? `Pre-run fuel: ${fuel}` : null,
-      `During — Left knee: ${d.run_knee_end}/10 | Right ankle: ${d.run_ankle}/10`,
+      `During — Left knee: ${scoreText(d.run_knee_end)} | Right ankle: ${scoreText(d.run_ankle)}`,
       d.run_gait_change != null
         ? `Gait change mid-run: ${d.run_gait_change ? "YES" : "no"}`
         : null,
-      `Next AM — Left knee: ${d.run_am_knee}/10 | Right ankle: ${d.run_am_ankle}/10`,
+      `Next AM — Left knee: ${scoreText(d.run_am_knee)} | Right ankle: ${scoreText(d.run_am_ankle)}`,
       d.run_am_stiffness ? `Next-AM ankle stiffness: ${d.run_am_stiffness}` : null,
       d.run_protocol_done != null
         ? `Post-run protocol: ${d.run_protocol_done ? "done" : "not done"}`

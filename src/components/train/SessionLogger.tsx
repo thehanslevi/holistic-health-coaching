@@ -315,8 +315,10 @@ export default function SessionLogger({
   const [log, setLog] = useState<SessionLogData>({
     date: initialDate ?? todayISO(),
     sessionKey,
-    kneeStart: 0,
-    kneeEnd: 0,
+    // Unanswered is null, never 0 — a pre-filled 0 read as "no pain".
+    kneeStart: null,
+    kneeEnd: null,
+    schemaVersion: 2,
     bikeMin: 0,
     ptDone: false,
     exerciseTherapyDone: false,
@@ -612,8 +614,9 @@ export default function SessionLogger({
               inputMode="numeric"
               min={0}
               max={10}
-              value={log.kneeStart}
-              onChange={(e) => setField("kneeStart", +e.target.value)}
+              value={log.kneeStart ?? ""}
+              placeholder="—"
+              onChange={(e) => setField("kneeStart", e.target.value.trim() === "" ? null : Number(e.target.value))}
               className={`${inputClass} stat-num !text-[22px] text-center`}
             />
           </Field>
@@ -1074,8 +1077,9 @@ export default function SessionLogger({
               inputMode="numeric"
               min={0}
               max={10}
-              value={log.kneeEnd}
-              onChange={(e) => setField("kneeEnd", +e.target.value)}
+              value={log.kneeEnd ?? ""}
+              placeholder="—"
+              onChange={(e) => setField("kneeEnd", e.target.value.trim() === "" ? null : Number(e.target.value))}
               className={`${inputClass} stat-num !text-[22px] text-center`}
             />
           </Field>

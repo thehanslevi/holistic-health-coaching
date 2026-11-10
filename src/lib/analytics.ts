@@ -4,9 +4,11 @@ import {
   SESSION_SEQUENCE,
   ROLLING_TARGETS,
   nextStrengthSession,
+  parseScore,
   type SessionKey,
 } from "@/lib/program";
 import type { ProgramSessions } from "@/lib/program-resolve";
+import { EXERCISE_ARCHIVE, humanizeId } from "@/lib/exercise-archive";
 import { isRunLog, isSessionLog, isXtrainLog, type LogRow } from "@/lib/types";
 
 // All series are derived client-side from the shared logs cache.
@@ -51,6 +53,13 @@ export function loggedExercises(
       }
     }
   }
+  // Lifts no longer in any template still have history — list them too, by the
+  // name they had, rather than letting their charts disappear.
+  for (const id of seen) {
+    if (listed.has(id)) continue;
+    const a = EXERCISE_ARCHIVE[id];
+    out.push({ id, name: a ? `${a.name} (${a.session}, retired)` : `${humanizeId(id)} (retired)` });
+  }
   return out;
 }
 
@@ -93,8 +102,8 @@ export function weeklyVolume(logs: LogRow[]): WeekPoint[] {
 
 export type RunPoint = {
   date: string;
-  amKnee: number;
-  amAnkle: number;
+  amKnee: number | null;
+  amAnkle: number | null;
   dist: number;
 };
 
@@ -104,8 +113,9 @@ export function runSeries(logs: LogRow[]): RunPoint[] {
     .filter(isRunLog)
     .map((row) => ({
       date: row.logged_at,
-      amKnee: Number(row.data.run_am_knee) || 0,
-      amAnkle: Number(row.data.run_am_ankle) || 0,
+      // Blank stays null: an unanswered morning is not a 0/10 morning.
+      amKnee: parseScore(row.data.run_am_knee),
+      amAnkle: parseScore(row.data.run_am_ankle),
       dist: Number(row.data.run_dist) || 0,
     }))
     .sort((a, b) => a.date.localeCompare(b.date));

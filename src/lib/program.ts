@@ -40,7 +40,17 @@ export type Exercise = {
    * downward. Logging it as `weight` would make the coach read progress
    * backwards. Defaults to external/bodyweight per `weighted`.
    */
-  loadType?: "external" | "assistance" | "bodyweight" | "timed";
+  loadType?: "external" | "assistance" | "bodyweight" | "band" | "timed";
+  /** How a logged weight reads: "per_hand" for dumbbells, "total" for a bar or
+   *  machine stack. Defaults to "total". */
+  loadBasis?: "total" | "per_hand";
+  /** One-sided work: the side it's done on ("L"), or "each" when both sides are
+   *  done and logged separately. Absent = both together. */
+  side?: "L" | "R" | "each";
+  /** Default isometric hold per rep, in seconds (e.g. "2"). */
+  holdSec?: string;
+  /** Default band for band work, in plain words. */
+  band?: string;
   /**
    * Interchangeable versions of the same drill (e.g. a standing band TKE, or a
    * quad set on the floor when standing feels unsteady). The logger asks which
@@ -59,7 +69,7 @@ export type ExerciseVariant = {
   note?: string;
 };
 
-export type SessionKey = "R1" | "H1" | "L1" | "U1" | "L2" | "U2" | "C1" | "G1";
+export type SessionKey = "R1" | "S1" | "H1" | "L1" | "U1" | "L2" | "U2" | "C1" | "G1";
 
 export type Session = {
   label: string;
@@ -131,18 +141,29 @@ export const SESSIONS: Record<SessionKey, Session> = {
       { id: "r1_warmup", name: "Warm-Up — Flat Treadmill Walk", sets: 1, reps: "5 min", target: "Easy, flat", tier: "A", rest: "—", weighted: false, timed: true, note: "Easy pace, no incline. Just getting warm and checking how the left knee feels before anything loads it." },
       {
         id: "r1_tke", name: "Left Band Terminal Knee Extension", sets: 1, reps: "10 reps, left only", target: "Lightest loop band", tier: "A", rest: "90 sec", weighted: false,
+        loadType: "band", side: "L", holdSec: "2", band: "Lightest loop",
         note: "Anchor the band at knee height and face the anchor, band behind the left leg just above the knee. Hold the rack for balance, both feet planted. Start with a slight bend, straighten gently, hold 2 sec, return slowly. If standing feels unsteady, do the quad set instead — and log which one you did.",
         variants: [
           { key: "band_tke", name: "Standing band TKE", reps: "1 × 10, left only", note: "Slight bend → straighten gently → 2-sec hold → slow return." },
           { key: "quad_set", name: "Left quad set (towel)", reps: "6 × 5-sec holds", note: "Rolled towel under the left knee; gently press the knee down into it and hold 5 sec." },
         ],
       },
-      { id: "r1_db_bench", name: "Dumbbell Bench Press (neutral grip)", sets: 2, reps: "8–10 reps", target: "20–25 lb per hand", tier: "A", rest: "90 sec", note: "Start at 20 per hand. Palms facing each other, and only lower as far as the shoulders are comfortable. End every set with about 3–4 clean reps left." },
+      { id: "r1_db_bench", name: "Dumbbell Bench Press (neutral grip)", sets: 2, reps: "8–10 reps", target: "20–25 lb per hand", tier: "A", rest: "90 sec", loadBasis: "per_hand", note: "Start at 20 per hand. Palms facing each other, and only lower as far as the shoulders are comfortable. End every set with about 3–4 clean reps left." },
       { id: "u1_row", name: "Seated Machine Row", sets: 2, reps: "8–10 reps", target: "60–70 lbs", tier: "A", rest: "90 sec", note: "Same row machine you logged before. Start at 60 and end every set with about 3–4 clean reps left. If you're on a different machine, pick the weight by how the set feels, not the number on the stack." },
-      { id: "r1_glute_bridge", name: "Floor Glute Bridge", sets: 1, reps: "10 reps", target: "Bodyweight", tier: "A", rest: "90 sec", weighted: false, note: "Feet flat, drive through the heels, squeeze at the top, lower with control." },
+      { id: "r1_glute_bridge", name: "Floor Glute Bridge", sets: 1, reps: "10 reps", target: "Bodyweight", tier: "A", rest: "90 sec", weighted: false, loadType: "bodyweight", note: "Feet flat, drive through the heels, squeeze at the top, lower with control." },
       { id: "l1_leg_curl", name: "Leg Curl (seated or lying)", sets: 1, reps: "10 reps", target: "40–45 lbs", tier: "B", rest: "90 sec", note: "Only if the knee feels comfortable today — skip it otherwise, the session still counts. Same machine as before. Start at 40, take about 2 sec to lower, end with 3–4 clean reps left. On a different machine, go by feel, not the stack number." },
     ],
     cooldown: ["Easy walking — 2–3 min"],
+  },
+  // Short gym version: the essentials of R1 at the same dose, nothing else. The
+  // lifts keep R1's ids so every set compares against the same lift's history.
+  // Counts once toward the weekly floor; never advances the gym progression
+  // (PROGRESSION_SESSIONS is R1 only). Edit it under Train → Plans.
+  S1: {
+    label: "Short Gym Version",
+    subtitle: "R1 essentials only · counts toward the week, doesn't move the progression",
+    exercises: [],
+    cooldown: [],
   },
   // Home fallback: counts toward the two weekly strength sessions, but it never
   // advances the gym progression (see PROGRESSION_SESSIONS).
@@ -150,9 +171,9 @@ export const SESSIONS: Record<SessionKey, Session> = {
     label: "Home Fallback",
     subtitle: "Counts as a strength day · doesn't move the gym progression",
     exercises: [
-      { id: "h1_wall_pushup", name: "Wall Push-Up", sets: 1, reps: "8 reps", target: "Bodyweight", tier: "A", rest: "—", weighted: false, note: "One round. Body in a straight line, lower with control." },
-      { id: "h1_backpack_row", name: "Supported Backpack Row", sets: 1, reps: "10 each side", target: "~5 lbs", tier: "A", rest: "—", note: "Free hand on a counter or chair for support. Pull the backpack toward the hip, slow on the way down." },
-      { id: "h1_glute_bridge", name: "Floor Glute Bridge", sets: 1, reps: "10 reps", target: "Bodyweight", tier: "A", rest: "—", weighted: false, note: "Drive through the heels, squeeze at the top, lower with control." },
+      { id: "h1_wall_pushup", name: "Wall Push-Up", sets: 1, reps: "8 reps", target: "Bodyweight", tier: "A", rest: "—", weighted: false, loadType: "bodyweight", note: "One round. Body in a straight line, lower with control." },
+      { id: "h1_backpack_row", name: "Supported Backpack Row", sets: 1, reps: "10 each side", target: "~5 lbs", tier: "A", rest: "—", side: "each", note: "Free hand on a counter or chair for support. Pull the backpack toward the hip, slow on the way down." },
+      { id: "h1_glute_bridge", name: "Floor Glute Bridge", sets: 1, reps: "10 reps", target: "Bodyweight", tier: "A", rest: "—", weighted: false, loadType: "bodyweight", note: "Drive through the heels, squeeze at the top, lower with control." },
     ],
     cooldown: [],
   },
@@ -274,14 +295,20 @@ export const SESSIONS: Record<SessionKey, Session> = {
   },
 };
 
-export const SESSION_ORDER: SessionKey[] = ["R1", "H1", "L1", "U1", "C1", "L2", "U2", "G1"];
+// S1 is derived, not retyped: R1's essential (Tier A) lifts at the same dose.
+SESSIONS.S1.exercises = SESSIONS.R1.exercises
+  .filter((e) => (e.tier ?? "A") === "A")
+  .map((e) => ({ ...e }));
+SESSIONS.S1.cooldown = [...SESSIONS.R1.cooldown];
+
+export const SESSION_ORDER: SessionKey[] = ["R1", "S1", "H1", "L1", "U1", "C1", "L2", "U2", "G1"];
 
 /**
  * The sessions this phase actually trains. Everything else in SESSIONS stays so
  * earlier logs keep their labels and exercise names, but it isn't offered as
  * current work — and the progression engines only reason about these.
  */
-export const ACTIVE_SESSIONS: SessionKey[] = ["R1", "H1"];
+export const ACTIVE_SESSIONS: SessionKey[] = ["R1", "S1", "H1"];
 
 /** Sessions whose next morning gets the stairs check (the gym workout). */
 export const STAIRS_CHECK_SESSIONS: SessionKey[] = ["R1"];
@@ -506,23 +533,47 @@ export const XTRAIN_MODALITIES = [
 
 export type Traffic = { light: Light; label: string; advice: string };
 
-export function runTraffic(knee: number | string, ankle: number | string): Traffic {
-  const mx = Math.max(Number(knee) || 0, Number(ankle) || 0);
+/** A 0–10 score as typed, or null when nothing was entered. Blank is NOT 0. */
+export function parseScore(v: number | string | null | undefined): number | null {
+  if (v == null) return null;
+  const t = String(v).trim();
+  if (t === "") return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * The run's next-morning light. A missing score is missing, not zero: with
+ * neither score entered there is no light at all ("none"), and with one entered
+ * the light is judged on that one and says so. Before Nov 2026 a blank was
+ * read as 0, which turned every unanswered morning into "Green — proceed".
+ */
+export function runTraffic(knee: number | string | null | undefined, ankle: number | string | null | undefined): Traffic {
+  const k = parseScore(knee);
+  const a = parseScore(ankle);
+  if (k == null && a == null)
+    return {
+      light: "none",
+      label: "No next-morning check yet",
+      advice: "Add the next-morning knee and ankle scores. Until then this run says nothing about the next one.",
+    };
+  const partial = k == null || a == null ? ` (only ${k == null ? "ankle" : "knee"} scored)` : "";
+  const mx = Math.max(k ?? 0, a ?? 0);
   if (mx <= 2)
     return {
       light: "green",
-      label: "Green — proceed next run as planned",
+      label: `Green — proceed next run as planned${partial}`,
       advice: "Both signals quiet. Proceed to next run as scheduled.",
     };
   if (mx <= 3)
     return {
       light: "yellow",
-      label: "Yellow — freeze volume, refine form",
+      label: `Yellow — freeze volume, refine form${partial}`,
       advice: "Borderline. Freeze volume — repeat same distance before adding more.",
     };
   return {
     light: "red",
-    label: "Red — bike/pool only, flag for PT",
+    label: `Red — bike/pool only, flag for PT${partial}`,
     advice: "One or both signals elevated. Do not increase volume. Bike or pool if red.",
   };
 }

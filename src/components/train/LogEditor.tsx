@@ -14,6 +14,7 @@ import {
 import { Button, inputClass } from "@/components/ui";
 import type { ProgramSessions } from "@/lib/program-resolve";
 import { useApp } from "@/components/AppShell";
+import { kneeScores, sessionView } from "@/lib/log-view";
 
 // ─── Editing a past log ───────────────────────────────────────────────────────
 // A focused inline editor: fix a date, a weight, a distance, or add the next-
@@ -108,13 +109,13 @@ function SessionEditor({
   const [date, setDate] = useState(row.logged_at);
   const [data, setData] = useState<SessionLogData>(() => structuredClone(row.data));
 
-  const nameOf = (exId: string) => {
-    for (const s of Object.values(sessions)) {
-      const ex = s.exercises.find((e) => e.id === exId);
-      if (ex) return ex.name;
-    }
-    return exId;
-  };
+  // Names come from the log first (log-view.ts) — a retired or renamed lift
+  // keeps the name it had when she did it.
+  const names = useMemo(
+    () => Object.fromEntries(sessionView(row.data, sessions).exercises.map((e) => [e.id, e.name])),
+    [row.data, sessions],
+  );
+  const nameOf = (exId: string) => names[exId] ?? exId;
   const groups = useMemo(() => {
     const g: Record<string, { n: string; key: string }[]> = {};
     for (const key of Object.keys(data.sets)) {
@@ -126,8 +127,10 @@ function SessionEditor({
     return g;
   }, [data.sets]);
 
+  // A cleared field is null (not answered), never 0.
   const setNum = (field: "kneeStart" | "kneeEnd", v: string) =>
-    setData((p) => ({ ...p, [field]: Number(v) }));
+    setData((p) => ({ ...p, [field]: v.trim() === "" ? null : Number(v) }));
+  const knee = kneeScores(row.data);
   const setSetField = (key: string, field: "weight" | "reps" | "duration", v: string) =>
     setData((p) => ({ ...p, sets: { ...p.sets, [key]: { ...p.sets[key], [field]: v } } }));
 
@@ -138,10 +141,10 @@ function SessionEditor({
       </Field>
       <div className="grid grid-cols-2 gap-2">
         <Field label="Knee start">
-          <input type="number" min={0} max={10} className={editInput} value={data.kneeStart} onChange={(e) => setNum("kneeStart", e.target.value)} />
+          <input type="number" min={0} max={10} className={editInput} placeholder={knee.legacyDefault ? "not recorded" : "—"} value={knee.legacyDefault && data.kneeStart === row.data.kneeStart ? "" : (data.kneeStart ?? "")} onChange={(e) => setNum("kneeStart", e.target.value)} />
         </Field>
         <Field label="Knee end">
-          <input type="number" min={0} max={10} className={editInput} value={data.kneeEnd} onChange={(e) => setNum("kneeEnd", e.target.value)} />
+          <input type="number" min={0} max={10} className={editInput} placeholder={knee.legacyDefault ? "not recorded" : "—"} value={knee.legacyDefault && data.kneeEnd === row.data.kneeEnd ? "" : (data.kneeEnd ?? "")} onChange={(e) => setNum("kneeEnd", e.target.value)} />
         </Field>
       </div>
       {Object.entries(groups).map(([exId, sets]) => (

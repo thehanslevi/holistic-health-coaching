@@ -12,7 +12,51 @@ export type SetEntry = {
    * Kept separate from `weight` so nothing ever reads it as external load.
    */
   assistWeight?: string;
+  /** Unit for `weight`/`assistWeight`. Absent = lb (every set logged before
+   *  Nov 2026 was in pounds). */
+  unit?: "lb" | "kg";
+  /** Which side this set was for, on one-sided work. Absent = both / not split. */
+  side?: "L" | "R";
+  /** Seconds held at the end of each rep (isometric pause), e.g. "2". */
+  holdSec?: string;
+  /** Band used, in her words ("lightest loop"). Band work carries no lbs. */
+  band?: string;
+  /** Logged as more than the planned set count — a repeated set. */
+  extra?: boolean;
 };
+
+/**
+ * What she actually did for one exercise in one session, recorded at save time.
+ * This is the log's own memory of the exercise: the name, how it was loaded, and
+ * the dose that was PLANNED that day. A later edit to the plan (rename, fewer
+ * sets, retire the lift) never changes what an old session says.
+ */
+export type ExerciseRecord = {
+  /** Name at the time it was done. */
+  name: string;
+  /** Order within the session as it was done (0-based). */
+  position?: number;
+  /** The dose the plan called for that day. Kept apart from what was done. */
+  planned?: { sets: number; reps: string; target: string; rest?: string } | null;
+  /** How `weight` reads: "per_hand" (dumbbells) or "total" (bar, machine stack). */
+  loadBasis?: "total" | "per_hand";
+  /** How the lift is loaded (assistance runs backwards; band/bodyweight carry no lbs). */
+  loadType?: "external" | "assistance" | "bodyweight" | "band" | "timed";
+  /** Machine or equipment identity, in her words ("Y Bed-Stuy row, seat 4"). Sets
+   *  on different equipment are never compared or counted as a PR. */
+  equipment?: string;
+  /** Planned but not done. */
+  skipped?: boolean;
+  skipReason?: string;
+  /** Done in place of a planned exercise. The template is untouched. */
+  substitutedFor?: { id: string; name: string };
+};
+
+/** How a strength session relates to the plan's full workout. */
+export type SessionMode = "full" | "short" | "home";
+
+/** Next-morning symptoms, kept apart from the stairs answer. */
+export type SymptomResponse = "none" | "mild" | "more";
 
 /**
  * What was in the tank before training. Hunger isn't always a reliable
@@ -26,8 +70,30 @@ export type PreFuel = { status: FuelStatus | null; timing?: FuelTiming | null };
 export type SessionLogData = {
   date: string;
   sessionKey: string;
-  kneeStart: number;
-  kneeEnd: number;
+  /**
+   * Knee pain 0–10 at the start/end. null = not answered. CAUTION on old logs:
+   * before schemaVersion 2 the logger pre-filled 0, so a legacy 0 means "never
+   * asked", not "no pain" — read through kneeScores() in log-view.ts.
+   */
+  kneeStart: number | null;
+  kneeEnd: number | null;
+  /** 2 = written by the plan-aware logger (Nov 2026): blanks are null, each
+   *  exercise carries its own ExerciseRecord, sets carry units. Absent = legacy. */
+  schemaVersion?: 2;
+  /** Which plan this was done under, by id and by name at the time. */
+  planId?: string | null;
+  planName?: string | null;
+  /** Full gym workout, the short gym version, or the home fallback. */
+  mode?: SessionMode;
+  /** Session label at the time ("Strength Restart"). */
+  sessionLabel?: string;
+  /** Per-exercise record of what was done (see ExerciseRecord). */
+  exercises?: Record<string, ExerciseRecord>;
+  /** Next-morning knee symptoms, separate from stairs. null/absent = not answered. */
+  symptomsNextAm?: SymptomResponse | null;
+  /** HealthKit / Health Auto Export workout linked to this session (watch data
+   *  sits beside the lift log; it never overwrites sets or weights). */
+  linkedWorkout?: { key: string; source: string; durationMin?: number; avgHr?: number; kcal?: number } | null;
   bikeMin: number;
   ptDone: boolean;
   exerciseTherapyDone: boolean;
@@ -90,6 +156,9 @@ export type RunLogData = {
   run_terrain?: "flat" | "rolling" | "hilly" | null;
   /** What she ate before the run. */
   preFuel?: PreFuel;
+  /** Workout identity this came from, when created from Watch data. */
+  source_workout?: string;
+  source?: string;
 };
 
 export type XtrainLogData = {
@@ -101,6 +170,11 @@ export type XtrainLogData = {
   notes: string;
   /** What she ate beforehand. */
   preFuel?: PreFuel;
+  /** Workout identity this came from (HealthKit UUID or Health Auto Export key)
+   *  when it was created from Watch data rather than typed in. */
+  source_workout?: string;
+  /** "healthkit" | "hae_csv" when created from Watch data. */
+  source?: string;
 };
 
 export type LogKind = "session" | "run" | "xtrain";

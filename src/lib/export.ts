@@ -1,7 +1,10 @@
 import type { SessionKey } from "@/lib/program";
 import { getResolvedProgram } from "@/lib/program-server";
+import type { ProgramSessions } from "@/lib/program-resolve";
 import { supabase } from "@/lib/supabase";
 import { isRunLog, isSessionLog, isXtrainLog, type LogRow } from "@/lib/types";
+import { plannedText, sessionView } from "@/lib/log-view";
+import { isWatchOnlyStrength } from "@/lib/format";
 
 // Getting her data back out.
 //
@@ -89,12 +92,26 @@ const COLUMNS = [
   "date",
   "type",
   "session",
+  "plan",
+  "mode",
   "exercise",
+  "planned",
   "set",
+  "extra_set",
+  "side",
   "reps",
-  "weight_lb",
-  "assist_lb",
+  "weight",
+  "unit",
+  "load_basis",
+  "assist",
   "duration",
+  "hold_sec",
+  "band",
+  "equipment",
+  "skipped",
+  "substituted_for",
+  "next_am_stairs",
+  "next_am_symptoms",
   "session_rpe",
   "last_set_rir",
   "duration_min",
@@ -139,48 +156,77 @@ export async function buildExportCSV(): Promise<string> {
     // rather than showing up as bare ids.
     getResolvedProgram(),
   ]);
+  return logsToCSV((logsRes.data ?? []) as LogRow[], program);
+}
 
+/** The CSV body for a set of logs. Pure — the post-migration check runs it
+ *  against the backup to prove nothing logged goes missing from the export. */
+export function logsToCSV(logs: LogRow[], program: ProgramSessions): string {
   const rows: Row[] = [];
 
-  for (const log of (logsRes.data ?? []) as LogRow[]) {
+  for (const log of logs) {
     if (isSessionLog(log)) {
+      // Every set the log holds, from the log itself (log-view.ts) — a retired
+      // lift, a set above today's set count, or a lift from another plan is
+      // exported exactly as recorded. The plan only supplies names old logs
+      // didn't keep.
       const key = log.data.sessionKey as SessionKey;
-      const session = program[key];
-      const exercises = session?.exercises ?? [];
+      const view = sessionView(log.data, program);
+      const base: Row = {
+        date: log.logged_at,
+        type: "strength",
+        session: key,
+        plan: log.data.planName ?? "",
+        mode: view.mode,
+        session_rpe: log.data.sessionRPE ?? "",
+        last_set_rir: log.data.lastSetRIR ?? "",
+        duration_min: log.data.durationMin ?? "",
+        pre_fuel: log.data.preFuel?.status ?? "",
+        pre_fuel_timing: log.data.preFuel?.timing ?? "",
+        next_am_stairs: log.data.stairsNextAm ?? "",
+        next_am_symptoms: log.data.symptomsNextAm ?? "",
+      };
       let wroteAny = false;
 
-      for (const ex of exercises) {
-        for (let i = 0; i < ex.sets; i += 1) {
-          const s = log.data.sets[`${ex.id}_s${i}`];
-          if (!s || (!s.reps && !s.weight && !s.duration && !s.assistWeight)) continue;
+      for (const ex of view.exercises) {
+        const exBase: Row = {
+          ...base,
+          exercise: ex.variantName ? `${ex.name} (${ex.variantName})` : ex.name,
+          planned: plannedText(ex.planned) ?? "",
+          equipment: ex.record?.equipment ?? "",
+          load_basis: ex.record?.loadBasis ?? "",
+          substituted_for: ex.substitutedFor?.name ?? "",
+        };
+        if (ex.skipped) {
+          rows.push({ ...exBase, skipped: ex.skipReason ? `yes: ${ex.skipReason}` : "yes" });
           wroteAny = true;
+          continue;
+        }
+        for (const st of ex.sets) {
+          wroteAny = true;
+          const s = st.entry;
           rows.push({
-            date: log.logged_at,
-            type: "strength",
-            session: key,
-            exercise: ex.name,
-            set: i + 1,
+            ...exBase,
+            set: st.n,
+            extra_set: st.extra ? "yes" : "",
+            side: s.side ?? "",
             reps: s.reps ?? "",
-            weight_lb: s.weight ?? "",
+            weight: s.weight ?? "",
+            unit: s.weight || s.assistWeight ? (s.unit ?? "lb") : "",
             // Assistance keeps its own column so nothing ever sums it together
             // with weight lifted.
-            assist_lb: s.assistWeight ?? "",
+            assist: s.assistWeight ?? "",
             duration: s.duration ?? "",
-            session_rpe: log.data.sessionRPE ?? "",
-            last_set_rir: log.data.lastSetRIR ?? "",
-            duration_min: log.data.durationMin ?? "",
-            pre_fuel: log.data.preFuel?.status ?? "",
-            pre_fuel_timing: log.data.preFuel?.timing ?? "",
+            hold_sec: s.holdSec ?? "",
+            band: s.band ?? "",
           });
         }
       }
 
       // A session with notes but no logged sets would otherwise vanish from the
       // export entirely.
-      if (!wroteAny) {
-        rows.push({ date: log.logged_at, type: "strength", session: key, notes: log.data.notes ?? "" });
-      } else if (log.data.notes) {
-        rows.push({ date: log.logged_at, type: "strength", session: key, notes: log.data.notes });
+      if (!wroteAny || log.data.notes) {
+        rows.push({ ...base, notes: log.data.notes ?? "" });
       }
     } else if (isRunLog(log)) {
       const d = log.data;
@@ -207,7 +253,7 @@ export async function buildExportCSV(): Promise<string> {
       rows.push({
         date: log.logged_at,
         type: "cross-training",
-        modality: d.modality ?? "",
+        modality: isWatchOnlyStrength(d) ? `${d.modality} (watch only, no lift detail)` : (d.modality ?? ""),
         duration: d.duration ?? "",
         intensity: d.intensity ?? "",
         pre_fuel: d.preFuel?.status ?? "",

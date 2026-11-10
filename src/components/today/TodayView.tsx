@@ -330,8 +330,8 @@ export default function TodayView() {
   const pending = useMemo(() => pendingRuns(logs), [logs]);
   const pendingStairs = useMemo(() => pendingStairChecks(logs, todayISO()), [logs]);
 
-  const lightColor = (l: "green" | "yellow" | "red") =>
-    l === "green" ? "text-go" : l === "yellow" ? "text-hold" : "text-stop";
+  const lightColor = (l: "green" | "yellow" | "red" | "none") =>
+    l === "green" ? "text-go" : l === "yellow" ? "text-hold" : l === "red" ? "text-stop" : "text-faint";
 
   return (
     <div className="px-5 pb-8 fade-up">

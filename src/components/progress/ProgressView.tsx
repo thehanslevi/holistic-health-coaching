@@ -187,12 +187,13 @@ export default function ProgressView() {
                   {
                     label: "Left knee (0–10)",
                     color: "var(--red)",
-                    points: runs.map((r) => ({ x: r.date, y: r.amKnee })),
+                    // Unanswered mornings are gaps, not zeros.
+                    points: runs.flatMap((r) => (r.amKnee == null ? [] : [{ x: r.date, y: r.amKnee }])),
                   },
                   {
                     label: "Right ankle (0–10)",
                     color: "var(--yellow)",
-                    points: runs.map((r) => ({ x: r.date, y: r.amAnkle })),
+                    points: runs.flatMap((r) => (r.amAnkle == null ? [] : [{ x: r.date, y: r.amAnkle }])),
                   },
                   {
                     label: "Distance (mi)",

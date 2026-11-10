@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client";
 import { SESSIONS, runTraffic, type SessionKey } from "@/lib/program";
+import { kneeScores, sessionView } from "@/lib/log-view";
 import { computeCycle } from "@/lib/analytics";
 import {
   isRunLog,
@@ -228,10 +229,11 @@ function DayDetail({
 
   const headline = (row: LogRow): { title: string; sub: string; light?: Light } => {
     if (isSessionLog(row)) {
-      const s = SESSIONS[row.data.sessionKey as SessionKey];
+      const v = sessionView(row.data, sessions);
+      const k = kneeScores(row.data);
       return {
-        title: s?.label ?? row.data.sessionKey,
-        sub: `knee ${row.data.kneeStart}→${row.data.kneeEnd}`,
+        title: v.label + (v.mode !== "full" ? ` · ${v.mode}` : ""),
+        sub: k.end == null ? "knee not recorded" : `knee ${k.start ?? "—"}→${k.end}`,
       };
     }
     if (isRunLog(row)) {

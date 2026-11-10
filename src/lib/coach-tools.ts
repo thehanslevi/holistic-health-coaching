@@ -231,7 +231,7 @@ const getRunHistory = betaTool({
       return [
         `${r.logged_at}: ${d.run_dist || "?"} mi in ${d.run_time || "?"}`,
         `  during — knee ${d.run_knee_end || "?"}/10, ankle ${d.run_ankle || "?"}/10`,
-        `  next AM — knee ${amKnee}/10, ankle ${amAnkle}/10 → ${t.light}`,
+        `  next AM — knee ${amKnee}/10, ankle ${amAnkle}/10 → ${t.light === "none" ? "no next-morning check (NOT a green light)" : t.light}`,
         d.run_notes ? `  note: ${d.run_notes}` : null,
       ]
         .filter(Boolean)

@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { lastSessionLog, sessionVolume } from "@/lib/analytics";
 import { formatLogAsText } from "@/lib/format";
-import { SESSIONS, runTraffic, type SessionKey } from "@/lib/program";
+import { runTraffic } from "@/lib/program";
+import { isWatchOnlyStrength } from "@/lib/format";
+import { kneeScores, sessionView } from "@/lib/log-view";
 import { isRunLog, isSessionLog, isXtrainLog, type LogRow } from "@/lib/types";
 import { Button, Card, Chip, Delta, Dots, EmptyState, TrafficLight } from "@/components/ui";
 import { LogEditor } from "@/components/train/LogEditor";
@@ -37,12 +39,19 @@ function LogCard({ row }: { row: LogRow }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const headline = isSessionLog(row)
-    ? (SESSIONS[row.data.sessionKey as SessionKey]?.label ?? row.data.sessionKey)
+  // The session's own label and mode, read from the log — never re-derived from
+  // whatever the plan says today.
+  const view = isSessionLog(row) ? sessionView(row.data, sessions) : null;
+  const knee = isSessionLog(row) ? kneeScores(row.data) : null;
+  const watchOnly = isXtrainLog(row) && isWatchOnlyStrength(row.data);
+  const headline = view
+    ? view.label
     : isRunLog(row)
       ? `Run · ${row.data.run_dist || "?"} mi`
       : isXtrainLog(row)
-        ? row.data.modality
+        ? watchOnly
+          ? "Strength · watch only"
+          : row.data.modality
         : row.kind;
 
   const copy = () => {
@@ -75,11 +84,13 @@ function LogCard({ row }: { row: LogRow }) {
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {volDelta && volDelta.deltaPct !== 0 && <Delta value={volDelta.deltaPct} unit="%" />}
-          {isSessionLog(row) && (
-            <Chip tone={painTone(row.data.kneeEnd)}>
-              knee {row.data.kneeStart}→{row.data.kneeEnd}
+          {view && view.mode !== "full" && <Chip tone="hold">{view.mode === "short" ? "short" : "home"}</Chip>}
+          {knee && knee.end != null && (
+            <Chip tone={painTone(knee.end)}>
+              knee {knee.start ?? "—"}→{knee.end}
             </Chip>
           )}
+          {watchOnly && <Chip>no lift detail</Chip>}
           {isRunLog(row) && (
             <TrafficLight
               light={runTraffic(row.data.run_am_knee, row.data.run_am_ankle).light}

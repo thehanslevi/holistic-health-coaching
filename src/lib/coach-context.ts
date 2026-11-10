@@ -547,7 +547,7 @@ export async function buildCoachContext(): Promise<{
     block: [profile, open, blockBody].filter(Boolean).join("\n"),
     summary: {
       sessionCount,
-      runStatus: traffic?.light ?? null,
+      runStatus: traffic && traffic.light !== "none" ? traffic.light : null,
       sinceDays: WINDOW_DAYS,
       lastLogDate: logs[0]?.logged_at ?? null,
     },

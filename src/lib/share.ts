@@ -1,6 +1,7 @@
 import { mondayOf } from "@/lib/day";
 import { getOrCreateWeeklyReview } from "@/lib/review";
 import { SESSIONS, runTraffic, type SessionKey } from "@/lib/program";
+import { MODE_LABEL, kneeScores, sessionView } from "@/lib/log-view";
 import type { ProgramSessions } from "@/lib/program-resolve";
 import { getResolvedProgram } from "@/lib/program-server";
 import { getActivePhase } from "@/lib/phases";
@@ -24,33 +25,31 @@ function shortDay(dateStr: string): string {
 }
 
 // Best (heaviest) set per exercise in a session, as "Name R×W".
+// Best (heaviest) set per exercise in a session, as "Name R×W" — read from the
+// log itself, so retired lifts and extra sets are never dropped.
 function topSets(data: SessionLogData, sessions: ProgramSessions): string[] {
-  const session = sessions[data.sessionKey as SessionKey];
-  if (!session) return [];
   const out: string[] = [];
-  for (const ex of session.exercises) {
-    let best: { reps: string; weight: number } | null = null;
-    for (let i = 0; i < ex.sets; i++) {
-      const s = data.sets[`${ex.id}_s${i}`];
-      if (!s) continue;
-      const w = Number(s.weight) || 0;
-      if (ex.weighted !== false && w > 0) {
-        if (!best || w > best.weight) best = { reps: s.reps ?? "?", weight: w };
-      }
+  for (const ex of sessionView(data, sessions).exercises) {
+    let best: { reps: string; weight: number; unit: string } | null = null;
+    for (const st of ex.sets) {
+      const w = Number(st.entry.weight) || 0;
+      if (w > 0 && (!best || w > best.weight)) best = { reps: st.entry.reps ?? "?", weight: w, unit: st.entry.unit ?? "lb" };
     }
-    if (best) out.push(`${ex.name} ${best.reps}×${best.weight}`);
+    if (best) out.push(`${ex.name} ${best.reps}×${best.weight}${best.unit === "kg" ? "kg" : ""}${ex.record?.loadBasis === "per_hand" ? "/hand" : ""}`);
+    else if (ex.sets.length) out.push(`${ex.name} ${ex.sets.map((s) => s.text).join(", ")}`);
   }
   return out;
 }
 
 function formatSession(row: LogRow & { data: SessionLogData }, sessions: ProgramSessions): string {
   const d = row.data;
-  const session = sessions[d.sessionKey as SessionKey];
-  const label = session ? `${session.label} (${d.sessionKey})` : d.sessionKey;
+  const view = sessionView(d, sessions);
+  const label = `${view.label} (${d.sessionKey})${view.mode !== "full" ? ` — ${MODE_LABEL[view.mode].toLowerCase()}` : ""}`;
   const lines = [`${shortDay(row.logged_at)}  ${label}`];
   const sets = topSets(d, sessions);
   if (sets.length) lines.push(`  ${sets.join(" · ")}`);
-  const tail: string[] = [`Knee ${d.kneeStart}→${d.kneeEnd}`];
+  const knee = kneeScores(d);
+  const tail: string[] = [knee.end == null ? "Knee not recorded" : `Knee ${knee.start ?? "—"}→${knee.end}`];
   if (d.ptDone) tail.push("PT ✓");
   lines.push(`  ${tail.join(" · ")}`);
   return lines.join("\n");
@@ -59,7 +58,7 @@ function formatSession(row: LogRow & { data: SessionLogData }, sessions: Program
 function formatRun(d: LogRow["data"] & { run_dist?: string }): string {
   const r = d as import("@/lib/types").RunLogData;
   const t = runTraffic(r.run_am_knee, r.run_am_ankle);
-  const light = t.light === "green" ? "GRN" : t.light === "yellow" ? "⚠ YEL" : "⛔ RED";
+  const light = t.light === "none" ? "no AM check" : t.light === "green" ? "GRN" : t.light === "yellow" ? "⚠ YEL" : "⛔ RED";
   return [
     `${shortDay(r.run_date || r.date)}  Run — ${r.run_dist || "?"} mi${r.run_time ? `, ${r.run_time}` : ""}`,
     `  During k${r.run_knee_end || "-"}/a${r.run_ankle || "-"} · Next-AM k${r.run_am_knee || "-"}/a${r.run_am_ankle || "-"} ${light}`,
