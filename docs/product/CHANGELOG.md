@@ -6,8 +6,12 @@ decisions live in [decisions.md](decisions.md).
 ## 2026-11-10 · v5.1 — Plans, honest logs, and the weekly loop
 
 Brief: make the plan editable without touching history, log what was actually
-done, and use that history to decide the next workout. All six parts built;
-**not yet deployed to production** (needs a go).
+done, and use that history to decide the next workout. All six parts built.
+**Deployed to production 2026-11-10** (commit 459ec9c, deployment
+hrl-r6p927a0a; holistic-health-coaching.vercel.app). Verified live: Today shows
+the next workout, Train lists Gym R1 / Short S1 / Home H1 and Plans, Progress
+has the weekly review, coach summary and import; every API call 200 except the
+brief (Anthropic credits, below).
 
 Build order, and why: history protection first (everything else reads logs),
 then plan rules as data, then the logger's planned-vs-done records, then Today
@@ -73,8 +77,9 @@ before (`private/backups/…-pre-plans-migration`, `…-pre-0009`).
   browser, including phone width.
 
 ### Not verified / open
-- Not deployed. The phone app (native shell and PWA) loads production, so none
-  of this is visible on the phone until a deploy.
+- Deployed, but not yet seen on the phone itself: the native shell and PWA load
+  production, so a relaunch should pick it up (the PWA reloads on a new day or
+  after 30 minutes away).
 - No real Health Auto Export CSV tested. HAE documents only its JSON; CSV
   columns are matched by name/aliases. Export one and import it (preview first).
 - Write paths not exercised against the live DB on purpose (plan Apply, Move it,
