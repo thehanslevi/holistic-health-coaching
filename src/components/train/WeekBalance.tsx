@@ -14,7 +14,7 @@ import HistoryOverlay from "@/components/today/HistoryOverlay";
 type Row = { label: string; done: number; target: number };
 
 export default function WeekBalance() {
-  const { logs } = useApp();
+  const { logs, planConfig } = useApp();
   const [offset, setOffset] = useState(0); // 0 = this week, negative = back
   const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -36,7 +36,7 @@ export default function WeekBalance() {
     : null;
 
   const rows: Row[] = [
-    { label: "Strength", done: mix.strengthDone, target: ROLLING_TARGETS.strength },
+    { label: "Strength", done: mix.strengthDone, target: planConfig.schedule.strengthPerWeek },
     { label: "Aerobic", done: mix.aerobicDone, target: ROLLING_TARGETS.zone2Max },
     { label: "Rest", done: mix.restDays, target: ROLLING_TARGETS.recovery },
   ];

@@ -298,6 +298,10 @@ export type Phase = {
    * Typed loose here so the client-safe resolver owns validation.
    */
   program_snapshot?: unknown;
+  /** The plan's rules (PlanConfig). Null/absent = Phase 5 restart defaults. */
+  config?: unknown;
+  /** Most recent activation date (a plan can be reactivated). */
+  activated_on?: string | null;
 };
 
 // ─── Living profile — user-maintained current status (overrides stale context) ─

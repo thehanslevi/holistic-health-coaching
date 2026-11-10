@@ -1,6 +1,6 @@
 import { mondayOf } from "@/lib/day";
 import { getOrCreateWeeklyReview } from "@/lib/review";
-import { SESSIONS, runTraffic, type SessionKey } from "@/lib/program";
+import { runTraffic } from "@/lib/program";
 import { MODE_LABEL, kneeScores, sessionView } from "@/lib/log-view";
 import type { ProgramSessions } from "@/lib/program-resolve";
 import { getResolvedProgram } from "@/lib/program-server";

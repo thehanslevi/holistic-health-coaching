@@ -12,7 +12,8 @@ import {
 } from "@/lib/analytics";
 import { STAIRS_OPTIONS, runTraffic, todayISO, type StairsResponse } from "@/lib/program";
 import { pendingStairChecks, type PendingStairs } from "@/lib/restart";
-import { isRunLog, type Checkin, type HealthRow, type Readiness } from "@/lib/types";
+import { isRunLog, type Checkin, type HealthRow, type Readiness, type SymptomResponse } from "@/lib/types";
+import NextWorkout from "@/components/today/NextWorkout";
 import { cycleChip, cyclePractical, type CycleState } from "@/lib/cycle";
 import { freshness } from "@/lib/freshness";
 import { primeVoices, speak, speechSupported, stopSpeaking } from "@/lib/speech";
@@ -142,20 +143,36 @@ function PendingRunCard({ run }: { run: PendingRun }) {
   );
 }
 
-// The restart's one gate: how the left knee handled ordinary stairs the morning
-// after a gym session. One tap; the answer, not the weights, decides whether the
-// coach offers the next step.
-function StairsCheckCard({ item }: { item: PendingStairs }) {
-  const { refreshLogs } = useApp();
-  const [saving, setSaving] = useState<StairsResponse | null>(null);
+// The next-morning check after a full gym session: how ordinary stairs felt,
+// then — separately — any knee symptoms. Each answer saves on its own tap; a
+// question she skips stays unanswered (null), which is never read as "fine".
+const SYMPTOM_OPTIONS: { value: SymptomResponse; label: string }[] = [
+  { value: "none", label: "No symptoms" },
+  { value: "mild", label: "Mild" },
+  { value: "more", label: "More than mild" },
+];
 
-  const answer = async (v: StairsResponse) => {
+function StairsCheckCard({ item, question }: { item: PendingStairs; question: string }) {
+  const { refreshLogs } = useApp();
+  const [stairs, setStairs] = useState<StairsResponse | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
+
+  const patch = async (data: object) => {
+    await apiRaw(`/api/logs/${item.id}`, { method: "PATCH", body: JSON.stringify({ data }) });
+  };
+  const answerStairs = async (v: StairsResponse) => {
     setSaving(v);
     try {
-      await apiRaw(`/api/logs/${item.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ data: { stairsNextAm: v } }),
-      });
+      await patch({ stairsNextAm: v });
+      setStairs(v);
+    } finally {
+      setSaving(null);
+    }
+  };
+  const answerSymptoms = async (v: SymptomResponse | null) => {
+    setSaving(v ?? "skip");
+    try {
+      if (v) await patch({ symptomsNextAm: v });
       await refreshLogs();
     } catch {
       setSaving(null);
@@ -169,37 +186,46 @@ function StairsCheckCard({ item }: { item: PendingStairs }) {
   })();
   const when =
     item.date === yesterday
-      ? "this morning, after yesterday's gym session"
-      : `the morning after your ${shortDate(item.date)} gym session`;
+      ? "after yesterday's gym session"
+      : `after your ${shortDate(item.date)} gym session`;
+
+  const chip = (on: boolean) =>
+    `display text-[12px] tracking-[0.06em] border px-2 py-2.5 cursor-pointer transition-colors ${
+      on ? "border-accent bg-accent text-accent-ink" : "border-line-strong text-ink hover:border-accent hover:text-accent"
+    } disabled:cursor-default`;
 
   return (
     <div className="border border-hold/50 bg-hold/5 p-3.5 mt-4">
-      <div className="label !text-hold mb-1">Morning check · stairs</div>
-      <div className="text-[13px] text-ink mb-3">
-        How did your left knee feel on ordinary stairs {when}?
-      </div>
+      <div className="label !text-hold mb-1">Morning check · {when}</div>
+      <div className="text-[13px] text-ink mb-3">{question}</div>
       <div className="grid grid-cols-2 gap-1.5">
         {STAIRS_OPTIONS.map((o) => (
-          <button
-            key={o.value}
-            onClick={() => answer(o.value)}
-            disabled={saving !== null}
-            className={`display text-[12px] tracking-[0.06em] border px-2 py-2.5 cursor-pointer transition-colors ${
-              saving === o.value
-                ? "border-accent bg-accent text-accent-ink"
-                : "border-line-strong text-ink hover:border-accent hover:text-accent"
-            } disabled:cursor-default`}
-          >
+          <button key={o.value} onClick={() => answerStairs(o.value)} disabled={saving !== null || stairs !== null} className={chip(stairs === o.value || saving === o.value)}>
             {saving === o.value ? "…" : o.label}
           </button>
         ))}
       </div>
+      {stairs && (
+        <>
+          <div className="text-[13px] text-ink mt-4 mb-2">Separately: any knee pain or symptoms this morning?</div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {SYMPTOM_OPTIONS.map((o) => (
+              <button key={o.value} onClick={() => answerSymptoms(o.value)} disabled={saving !== null} className={chip(saving === o.value)}>
+                {saving === o.value ? "…" : o.label}
+              </button>
+            ))}
+          </div>
+          <button onClick={() => answerSymptoms(null)} disabled={saving !== null} className="label !text-faint hover:!text-muted mt-2.5 cursor-pointer">
+            Skip — leave symptoms unanswered
+          </button>
+        </>
+      )}
     </div>
   );
 }
 
 export default function TodayView() {
-  const { logs, goTrain, setTab, activePhase } = useApp();
+  const { logs, goTrain, setTab, activePhase, planConfig } = useApp();
   const [checkin, setCheckin] = useState<Checkin | null | undefined>(undefined);
   const [brief, setBrief] = useState<string | null>(null);
   const [briefInputs, setBriefInputs] = useState<BriefInputs | null>(null);
@@ -328,7 +354,7 @@ export default function TodayView() {
   }, [cycle]);
   const suggestion = useMemo(() => suggestReadiness(health), [health]);
   const pending = useMemo(() => pendingRuns(logs), [logs]);
-  const pendingStairs = useMemo(() => pendingStairChecks(logs, todayISO()), [logs]);
+  const pendingStairs = useMemo(() => pendingStairChecks(logs, todayISO(), 4, planConfig), [logs, planConfig]);
 
   const lightColor = (l: "green" | "yellow" | "red" | "none") =>
     l === "green" ? "text-go" : l === "yellow" ? "text-hold" : l === "red" ? "text-stop" : "text-faint";
@@ -463,6 +489,14 @@ export default function TodayView() {
         })()}
       </div>
 
+      {/* Next-morning check first: it's what the next decision waits on. */}
+      {pendingStairs.map((item) => (
+        <StairsCheckCard key={item.id} item={item} question={planConfig.check.question} />
+      ))}
+
+      {/* The next planned workout: start it, do the short version, or move it. */}
+      <NextWorkout />
+
       {/* Weekly training mix — the shape she trains in */}
       <div className="mt-4">
         <WeekBalance />
@@ -504,11 +538,6 @@ export default function TodayView() {
           ))}
         </div>
       )}
-
-      {/* Next-morning stairs check after a restart gym session */}
-      {pendingStairs.map((item) => (
-        <StairsCheckCard key={item.id} item={item} />
-      ))}
 
       {/* Pending run morning checks */}
       {pending.map((run) => (
@@ -562,7 +591,7 @@ export default function TodayView() {
                 RUN ●
               </div>
               <div className="label mt-1.5">
-                {lastRunTraffic.light} · {lastRun!.data.run_dist || "?"} mi
+                {lastRunTraffic.light === "none" ? "no AM check" : lastRunTraffic.light} · {lastRun!.data.run_dist || "?"} mi
               </div>
             </>
           ) : (

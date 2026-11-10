@@ -54,14 +54,26 @@ export async function POST(req: NextRequest) {
       let status: "detected" | "logged" = "detected";
 
       if (w.type === "running" && (w.distance_mi ?? 0) > 0.25) {
-        // Don't double-log a run she already typed in for that day.
-        const { data: dup } = await db
+        // Don't double-log a run she already typed in: link to a typed run that
+        // day that no other workout claims yet. A second run the same day is a
+        // second run — it gets its own log.
+        const { data: sameDay } = await db
           .from("hrl_logs")
-          .select("id")
+          .select("id, data")
           .eq("kind", "run")
-          .eq("logged_at", date)
-          .limit(1);
-        if (!dup?.length) {
+          .eq("logged_at", date);
+        const { data: claimed } = await db
+          .from("hrl_workouts")
+          .select("log_id")
+          .in("log_id", (sameDay ?? []).map((r) => r.id as string));
+        const taken = new Set((claimed ?? []).map((r) => r.log_id as string));
+        const typed = (sameDay ?? []).find(
+          (r) => !taken.has(r.id as string) && !(r.data as { source_workout?: string }).source_workout,
+        );
+        if (typed) {
+          logId = typed.id as string;
+          status = "logged";
+        } else {
           const data: RunLogData = {
             type: "run",
             date,
@@ -74,6 +86,8 @@ export async function POST(req: NextRequest) {
             run_am_ankle: "",
             run_notes: `From Apple Watch${w.avg_hr ? ` · avg HR ${w.avg_hr}` : ""}`,
             run_type: null,
+            source_workout: w.uuid,
+            source: "healthkit",
           };
           const { data: row } = await db
             .from("hrl_logs")
@@ -100,6 +114,8 @@ export async function POST(req: NextRequest) {
         status,
         log_id: logId,
         raw: w,
+        source: "healthkit",
+        local_date: date,
       });
       if (!error) inserted++;
     }

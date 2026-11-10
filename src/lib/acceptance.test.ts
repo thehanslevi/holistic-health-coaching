@@ -411,3 +411,13 @@ async function makeZip(files: { name: string; text: string; deflate?: boolean }[
   }
   return out;
 }
+
+test("older plans read with the rules they ran on, and a rotation advances", () => {
+  const legacy = planConfigOf(null, 4);
+  assert.deepEqual(legacy.sequence, ["L1", "U1", "L2", "U2"]);
+  assert.equal(legacy.schedule.strengthPerWeek, 4);
+  assert.equal(legacy.check.enabled, false);
+  assert.equal(planConfigOf(null, 5).fullSession, "R1");
+  const l1 = session("2026-08-24", "L1", { l1_rdl_s0: { reps: "6", weight: "150" } });
+  assert.equal(nextWorkout({ logs: [l1], sessions: program, config: legacy, today: "2026-08-25" }).sessionKey, "U1");
+});

@@ -60,6 +60,9 @@ export type PlanConfig = {
   shortSession: SessionKey | null;
   /** The home fallback (null = none configured). */
   homeSession: SessionKey | null;
+  /** Full gym workouts in rotation order. One entry = the same workout every
+   *  time (the restart); several = a rotation, next after the last one done. */
+  sequence: SessionKey[];
   schedule: {
     /** Weekly floor: strength sessions per Mon–Sun week. Full, short and home
      *  each count once. */
@@ -134,6 +137,7 @@ export function defaultPlanConfig(): PlanConfig {
     fullSession: "R1",
     shortSession: "S1",
     homeSession: "H1",
+    sequence: ["R1"],
     schedule: {
       strengthPerWeek: ROLLING_TARGETS.strength,
       minHoursBetween: ROLLING_TARGETS.minHoursBetweenStrength,
@@ -155,10 +159,38 @@ const isKey = (v: unknown): v is SessionKey => typeof v === "string" && (SESSION
 const num = (v: unknown, d: number, min: number, max: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : d;
 
+/**
+ * The rules plans ran on before rules were stored (Phases 3–4): the L1 → U1 →
+ * L2 → U2 rotation, four strength sessions a week, no minimum spacing, no
+ * next-morning check, loads moved by the weekly double-progression proposals
+ * (so the decision card holds). Recovered from program.ts history. Used only
+ * when an old plan has no stored config; saving it in the editor stores real
+ * rules.
+ */
+export function legacyPlanConfig(): PlanConfig {
+  return {
+    version: 1,
+    fullSession: "L1",
+    shortSession: null,
+    homeSession: null,
+    sequence: ["L1", "U1", "L2", "U2"],
+    schedule: { strengthPerWeek: 4, minHoursBetween: 0, preferredDays: [] },
+    check: { enabled: false, sessions: [], question: STAIRS_QUESTION },
+    progression: {
+      mode: "hold",
+      requireCheck: false,
+      atDoseMin: 2,
+      ladder: [],
+      afterLadder: "Loads move by double progression: the weekly proposals on Today.",
+    },
+  };
+}
+
 /** Read a stored config, filling anything missing from the default. Never
- *  throws: a malformed config must not take Today down. */
-export function planConfigOf(raw: unknown): PlanConfig {
-  const d = defaultPlanConfig();
+ *  throws: a malformed config must not take Today down. Plans from before
+ *  Phase 5 with no stored config read as the rules they actually ran on. */
+export function planConfigOf(raw: unknown, phaseNumber?: number | null): PlanConfig {
+  const d = !raw && phaseNumber != null && phaseNumber < 5 ? legacyPlanConfig() : defaultPlanConfig();
   if (!raw || typeof raw !== "object") return d;
   const r = raw as Partial<PlanConfig>;
   const sch = (r.schedule ?? {}) as Partial<PlanConfig["schedule"]>;
@@ -169,6 +201,7 @@ export function planConfigOf(raw: unknown): PlanConfig {
     fullSession: isKey(r.fullSession) ? r.fullSession : d.fullSession,
     shortSession: r.shortSession === null ? null : isKey(r.shortSession) ? r.shortSession : d.shortSession,
     homeSession: r.homeSession === null ? null : isKey(r.homeSession) ? r.homeSession : d.homeSession,
+    sequence: Array.isArray(r.sequence) && r.sequence.filter(isKey).length ? r.sequence.filter(isKey) : isKey(r.fullSession) ? [r.fullSession] : d.sequence,
     schedule: {
       strengthPerWeek: num(sch.strengthPerWeek, d.schedule.strengthPerWeek, 0, 7),
       minHoursBetween: num(sch.minHoursBetween, d.schedule.minHoursBetween, 0, 168),
@@ -203,9 +236,9 @@ function isLadderStep(v: unknown): v is LadderStep {
   );
 }
 
-/** The sessions a plan actually trains, in order: full, short, home. */
+/** The sessions a plan actually trains, in order: the rotation, short, home. */
 export function planSessions(c: PlanConfig): SessionKey[] {
-  return [c.fullSession, c.shortSession, c.homeSession].filter((k): k is SessionKey => !!k);
+  return [...new Set([c.fullSession, ...c.sequence, c.shortSession, c.homeSession].filter((k): k is SessionKey => !!k))];
 }
 
 /** Every key that counts as a strength session for the weekly floor. Earlier
@@ -274,6 +307,7 @@ export function diffPlan(before: PlanDraft, after: PlanDraft): string[] {
   if (b.fullSession !== a.fullSession) out.push(`Full gym workout: ${lbl(b.fullSession, before.sessions)} → ${lbl(a.fullSession, after.sessions)}`);
   if (b.shortSession !== a.shortSession) out.push(`Short version: ${lbl(b.shortSession, before.sessions)} → ${lbl(a.shortSession, after.sessions)}`);
   if (b.homeSession !== a.homeSession) out.push(`Home fallback: ${lbl(b.homeSession, before.sessions)} → ${lbl(a.homeSession, after.sessions)}`);
+  if (b.sequence.join() !== a.sequence.join()) out.push(`Rotation: ${b.sequence.join(" → ")} → ${a.sequence.join(" → ")}`);
   if (b.schedule.strengthPerWeek !== a.schedule.strengthPerWeek)
     out.push(`Weekly floor: ${b.schedule.strengthPerWeek} → ${a.schedule.strengthPerWeek} strength sessions`);
   if (b.schedule.minHoursBetween !== a.schedule.minHoursBetween)

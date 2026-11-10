@@ -7,7 +7,6 @@ import { daysAgoISO, formatAthleteTime, mondayOf, todayISO } from "@/lib/day";
 import {
   PHASE,
   PHASE_MODEL_SUMMARY,
-  PROGRESSION_SESSIONS,
   SESSION_SEQUENCE,
   nextStrengthSession,
   runTraffic,
@@ -16,6 +15,9 @@ import {
 } from "@/lib/program";
 import { computeCycle } from "@/lib/analytics";
 import { restartStatus, restartStatusText } from "@/lib/restart";
+import { planConfigOf } from "@/lib/plan";
+import { decideNext } from "@/lib/decision";
+import { doseHistory, type ProgramChangeLite } from "@/lib/plan-history";
 
 const tierWord = (t?: Tier): string =>
   t === "B" ? "Useful" : t === "C" ? "Optional" : "Essential";
@@ -128,19 +130,17 @@ export async function buildCoachCore(): Promise<string> {
         .order("logged_at", { ascending: false })
         .limit(50),
       db.from("hrl_program_overrides").select("exercise_id, target, note"),
-      db.from("hrl_phases").select("program_snapshot, started_on").eq("status", "active").limit(1),
+      db.from("hrl_phases").select("id, phase_number, program_snapshot, started_on, activated_on, config").eq("status", "active").limit(1),
       // Every progression session ever logged (small) — the restart ladder counts
       // from the phase start, which can be further back than the 21-day window.
       db
         .from("hrl_logs")
         .select("id, logged_at, kind, session_key, data, created_at")
         .eq("kind", "session")
-        .in("session_key", PROGRESSION_SESSIONS)
         .order("logged_at", { ascending: true }),
       db
         .from("hrl_program_changes")
-        .select("created_at, reverted_at")
-        .in("session_key", PROGRESSION_SESSIONS),
+        .select("id, created_at, reverted_at, session_key, phase_id, summary"),
     ]);
 
   const week = (weekRes.data ?? []) as { logged_at: string; kind: string; session_key: string | null }[];
@@ -321,21 +321,26 @@ export async function buildCoachCore(): Promise<string> {
     );
   }
 
-  // The restart ladder: where she is, what's earned, what isn't. Facts + the rule.
-  const phaseRow = phaseRes.data?.[0] as { started_on?: string } | undefined;
-  const changes = (changesRes.data ?? []) as { created_at: string; reverted_at: string | null }[];
-  const lastDoseChange =
-    changes
-      .map((c) => c.reverted_at ?? c.created_at)
-      .sort()
-      .pop() ?? null;
-  const r1 = resolved[SESSION_SEQUENCE[0]];
-  if (r1 && PROGRESSION_SESSIONS.includes(SESSION_SEQUENCE[0])) {
-    const st = restartStatus((progRes.data ?? []) as unknown as LogRow[], r1, {
-      since: phaseRow?.started_on ?? null,
-      lastDoseChange,
-    });
-    lines.push("", `PHASE MODEL: ${PHASE_MODEL_SUMMARY}`, restartStatusText(st));
+  // The plan's progression: where she is, what's earned, what isn't, and the
+  // computed decision for the next full session. Facts + the rule.
+  const phaseRow = phaseRes.data?.[0] as
+    | { id?: string; phase_number?: number; started_on?: string; activated_on?: string | null; config?: unknown }
+    | undefined;
+  const planConfig = planConfigOf(phaseRow?.config ?? null, phaseRow?.phase_number);
+  const allChanges = (changesRes.data ?? []) as ProgramChangeLite[];
+  const { lastDoseChange, lastLadderChange } = doseHistory(allChanges, phaseRow?.id ?? null, planConfig.fullSession);
+  const full = resolved[planConfig.fullSession];
+  if (full) {
+    const since = phaseRow?.activated_on ?? phaseRow?.started_on ?? null;
+    const progLogs = (progRes.data ?? []) as unknown as LogRow[];
+    const st = restartStatus(progLogs, full, { since, lastDoseChange, config: planConfig });
+    const d = decideNext({ logs: progLogs, full, config: planConfig, since, lastDoseChange, lastLadderChange, today: todayISO() });
+    lines.push(
+      "",
+      `PHASE MODEL: ${PHASE_MODEL_SUMMARY}`,
+      restartStatusText(st),
+      `- DECISION FOR THE NEXT FULL SESSION (computed from her logs and the plan's rules — offer exactly this; she confirms it in the app): ${d.verdict.toUpperCase()} — ${d.reason}`,
+    );
   }
 
   const profile = profileBlock((profileRes.data ?? []) as ProfileEntry[]);

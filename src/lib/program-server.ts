@@ -8,6 +8,8 @@ import {
   type ProgramSessions,
 } from "@/lib/program-resolve";
 import { supabase } from "@/lib/supabase";
+import { applyLadderStep, diffPlan, ladderApplied, planConfigOf, type LadderStep, type PlanDraft } from "@/lib/plan";
+import { LADDER_PREFIX } from "@/lib/plan-history";
 import type { ProgramOverride } from "@/lib/types";
 
 // Server-side program access and mutation.
@@ -20,6 +22,7 @@ import type { ProgramOverride } from "@/lib/types";
 
 export type ProgramChange = {
   id: string;
+  phase_id: string | null;
   created_at: string;
   session_key: SessionKey | null;
   summary: string;
@@ -36,13 +39,13 @@ async function fetchOverrides(): Promise<Record<string, ProgramOverride>> {
 }
 
 /** The active phase row that owns the program snapshot, if one exists. */
-async function fetchActivePhaseRow(): Promise<{ id: string; program_snapshot: unknown } | null> {
+async function fetchActivePhaseRow(): Promise<{ id: string; program_snapshot: unknown; config: unknown; phase_number: number } | null> {
   const { data } = await supabase()
     .from("hrl_phases")
-    .select("id, program_snapshot")
+    .select("id, program_snapshot, config, phase_number")
     .eq("status", "active")
     .maybeSingle();
-  return (data as { id: string; program_snapshot: unknown } | null) ?? null;
+  return (data as { id: string; program_snapshot: unknown; config: unknown; phase_number: number } | null) ?? null;
 }
 
 /** What the program actually is right now: snapshot (or code base) + overrides. */
@@ -55,12 +58,14 @@ export async function getResolvedProgram(): Promise<ProgramSessions> {
 async function getStructure(): Promise<{
   phaseId: string | null;
   before: unknown;
+  beforeConfig: unknown;
   sessions: ProgramSessions;
 }> {
   const phase = await fetchActivePhaseRow();
   return {
     phaseId: phase?.id ?? null,
     before: phase?.program_snapshot ?? null,
+    beforeConfig: phase?.config ?? null,
     sessions: normalizeSnapshot(phase?.program_snapshot ?? null),
   };
 }
@@ -185,7 +190,7 @@ export async function applyProgramEdit(
   source: "coach" | "manual" = "coach",
 ): Promise<EditResult> {
   const db = supabase();
-  const { phaseId, before, sessions } = await getStructure();
+  const { phaseId, before, beforeConfig, sessions } = await getStructure();
 
   if (!SESSION_ORDER.includes(edit.session_key)) {
     return { ok: false, error: `Unknown session "${edit.session_key}".` };
@@ -273,6 +278,8 @@ export async function applyProgramEdit(
     rationale,
     source,
     before_snapshot: before,
+    before_config: beforeConfig,
+    phase_id: phaseId,
   });
   if (logError) return { ok: false, error: `Could not record the change: ${logError.message}` };
 
@@ -306,7 +313,7 @@ function notFound(sessions: ProgramSessions, id: string, key: SessionKey): strin
 export async function fetchProgramChanges(limit = 25): Promise<ProgramChange[]> {
   const { data } = await supabase()
     .from("hrl_program_changes")
-    .select("id, created_at, session_key, summary, rationale, source, reverted_at")
+    .select("id, created_at, session_key, summary, rationale, source, reverted_at, phase_id")
     .order("created_at", { ascending: false })
     .limit(limit);
   return (data ?? []) as ProgramChange[];
@@ -321,30 +328,168 @@ export async function revertProgramChange(changeId: string): Promise<EditResult>
   const db = supabase();
   const { data: change, error } = await db
     .from("hrl_program_changes")
-    .select("id, created_at, summary, before_snapshot, reverted_at")
+    .select("id, created_at, summary, before_snapshot, before_config, reverted_at, phase_id")
     .eq("id", changeId)
     .maybeSingle();
   if (error) return { ok: false, error: error.message };
   if (!change) return { ok: false, error: "No such change." };
   if (change.reverted_at) return { ok: false, error: "That change is already undone." };
 
-  const phase = await fetchActivePhaseRow();
-  if (phase) {
-    const { error: e } = await db
-      .from("hrl_phases")
-      .update({ program_snapshot: change.before_snapshot })
-      .eq("id", phase.id);
+  // Restore THE PLAN THE CHANGE WAS MADE TO — not whichever plan is active now.
+  // Rows from before plans carried an id fall back to the active plan.
+  const planId = (change.phase_id as string | null) ?? (await fetchActivePhaseRow())?.id ?? null;
+  if (planId) {
+    const restore: Record<string, unknown> = { program_snapshot: change.before_snapshot };
+    if (change.phase_id) restore.config = change.before_config ?? null;
+    const { error: e } = await db.from("hrl_phases").update(restore).eq("id", planId);
     if (e) return { ok: false, error: e.message };
   }
 
   const now = new Date().toISOString();
-  await db
+  let undo = db
     .from("hrl_program_changes")
     .update({ reverted_at: now })
     .gte("created_at", change.created_at)
     .is("reverted_at", null);
+  if (change.phase_id) undo = undo.eq("phase_id", change.phase_id as string);
+  await undo;
 
   return { ok: true, summary: `Undone: ${change.summary}` };
 }
 
 export { catalogOf, findExerciseIn };
+
+
+// ─── Plans: create, duplicate, save (with audit), apply a ladder step ────────
+
+export type PlanRow = {
+  id: string;
+  phase_number: number;
+  name: string;
+  focus: string | null;
+  status: string;
+  started_on: string;
+  ended_on: string | null;
+  activated_on: string | null;
+  program_snapshot: unknown;
+  config: unknown;
+  overrides_snapshot: unknown;
+};
+
+export async function fetchPlan(id: string): Promise<PlanRow | null> {
+  const { data } = await supabase().from("hrl_phases").select("*").eq("id", id).maybeSingle();
+  return (data as PlanRow | null) ?? null;
+}
+
+/** Copy a plan (exercises, rules, working targets) into a new INACTIVE plan.
+ *  Nothing about the current plan or any log changes. */
+export async function duplicatePlan(fromId: string, name: string, focus: string | null): Promise<PlanRow> {
+  const db = supabase();
+  const src = await fetchPlan(fromId);
+  if (!src) throw new Error("Plan not found.");
+  const { data: maxRow } = await db.from("hrl_phases").select("phase_number").order("phase_number", { ascending: false }).limit(1).maybeSingle();
+  // The active plan's live targets are in hrl_program_overrides; an inactive
+  // plan keeps its own snapshot of them.
+  let overrides = src.overrides_snapshot ?? [];
+  if (src.status === "active") {
+    const { data: ovr } = await db.from("hrl_program_overrides").select("exercise_id, target, note");
+    overrides = ovr ?? [];
+  }
+  const { data, error } = await db
+    .from("hrl_phases")
+    .insert({
+      phase_number: ((maxRow?.phase_number as number | undefined) ?? 0) + 1,
+      name,
+      focus,
+      started_on: new Date().toISOString().slice(0, 10),
+      status: "inactive",
+      program_snapshot: normalizeSnapshot(src.program_snapshot),
+      config: planConfigOf(src.config, src.phase_number),
+      overrides_snapshot: overrides,
+    })
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  return data as PlanRow;
+}
+
+/** The plan as the editor sees it: structure (no target overrides) + rules. */
+export function draftOf(row: PlanRow): PlanDraft {
+  return {
+    name: row.name,
+    focus: row.focus,
+    sessions: normalizeSnapshot(row.program_snapshot),
+    config: planConfigOf(row.config, row.phase_number),
+  };
+}
+
+/**
+ * Save an edited plan. `dryRun` returns the preview (the list of changes)
+ * without writing. Otherwise writes the new structure + rules and one audit row
+ * carrying the plan as it was, so the whole save can be undone.
+ */
+export async function savePlan(
+  id: string,
+  next: PlanDraft,
+  opts: { dryRun?: boolean; rationale?: string } = {},
+): Promise<{ ok: true; changes: string[] } | { ok: false; error: string }> {
+  const row = await fetchPlan(id);
+  if (!row) return { ok: false, error: "Plan not found." };
+  const before = draftOf(row);
+  const after: PlanDraft = {
+    name: next.name.trim() || before.name,
+    focus: next.focus?.trim() || null,
+    sessions: normalizeSnapshot(next.sessions),
+    config: planConfigOf(next.config),
+  };
+  const changes = diffPlan(before, after);
+  if (opts.dryRun || !changes.length) return { ok: true, changes };
+
+  const db = supabase();
+  const fullTouched = changes.some((c) => c.startsWith(`${after.config.fullSession}:`) || /^Ladder|^Progression|^Sessions at a dose/.test(c));
+  const { error: logError } = await db.from("hrl_program_changes").insert({
+    session_key: fullTouched ? after.config.fullSession : null,
+    summary: `Edited plan "${after.name}": ${changes.length > 3 ? `${changes.slice(0, 3).join("; ")} (+${changes.length - 3} more)` : changes.join("; ")}`,
+    rationale: opts.rationale?.trim() || "Edited in the plan editor.",
+    source: "manual",
+    before_snapshot: row.program_snapshot,
+    before_config: row.config,
+    phase_id: id,
+  });
+  if (logError) return { ok: false, error: `Could not record the change: ${logError.message}` };
+  const { error } = await db
+    .from("hrl_phases")
+    .update({ name: after.name, focus: after.focus, program_snapshot: after.sessions, config: after.config })
+    .eq("id", id);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, changes };
+}
+
+/** Apply ONE confirmed ladder step to the active plan's full workout. */
+export async function applyLadderStepToActivePlan(step: LadderStep, rationale: string): Promise<EditResult> {
+  const phase = await fetchActivePhaseRow();
+  if (!phase) return { ok: false, error: "No active plan." };
+  const config = planConfigOf(phase.config, phase.phase_number);
+  const sessions = normalizeSnapshot(phase.program_snapshot);
+  const full = sessions[config.fullSession];
+  if (ladderApplied(step, full)) return { ok: false, error: "That step is already in the workout." };
+  const newId = makeExerciseId(sessions, config.fullSession, step.change.kind === "add_exercise" ? step.change.exercise.name : "step");
+  const nextFull = applyLadderStep(step, full, newId);
+  if (!nextFull) return { ok: false, error: "That step doesn't fit the current workout (the exercise it changes isn't there)." };
+  sessions[config.fullSession] = nextFull;
+  const db = supabase();
+  const summary = `${LADDER_PREFIX}${step.offer.split(/[.:]/)[0]}`;
+  const { error: logError } = await db.from("hrl_program_changes").insert({
+    session_key: config.fullSession,
+    summary,
+    rationale,
+    source: "manual",
+    before_snapshot: phase.program_snapshot,
+    before_config: phase.config,
+    phase_id: phase.id,
+  });
+  if (logError) return { ok: false, error: logError.message };
+  const { error } = await db.from("hrl_phases").update({ program_snapshot: sessions }).eq("id", phase.id);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, summary };
+}

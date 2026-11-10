@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client";
-import { exerciseMax, lastSessionLog, sessionAdjustment, sessionVolume } from "@/lib/analytics";
+import { lastSessionLog, sessionAdjustment } from "@/lib/analytics";
 import { prescribeSet } from "@/lib/prescribe";
 import { formatLogAsText } from "@/lib/format";
 import {
@@ -10,7 +10,6 @@ import {
   FUEL_OPTIONS,
   FUEL_TIMING_OPTIONS,
   PT_CIRCUIT,
-  SESSIONS,
   sessionDuration,
   tierLabel,
   todayISO,
@@ -30,13 +29,17 @@ const TIER_TAG: Record<Tier, string> = {
 const tierOf = (e: Exercise): Tier => e.tier ?? "A";
 import type {
   Checkin,
+  ExerciseRecord,
   FuelStatus,
   FuelTiming,
   LogRow,
   Readiness,
   SessionLogData,
+  SessionMode,
   SetEntry,
 } from "@/lib/types";
+import { comparableBest, defaultRecord, lastComparable, sessionPRs, sessionVolumeLb, type PastSet } from "@/lib/sets";
+import { MODE_LABEL } from "@/lib/log-view";
 import { Button, ChipGroup, Delta, Field, SectionLabel, inputClass } from "@/components/ui";
 import { useApp } from "@/components/AppShell";
 import { primeVoices, speak, speechSupported, stopSpeaking } from "@/lib/speech";
@@ -272,21 +275,80 @@ function TargetEditor({ ex }: { ex: Exercise }) {
   );
 }
 
+// ─── Skip or swap an exercise (today only — the plan is untouched) ────────────
+
+const SKIP_REASONS = ["Knee not comfortable", "Equipment busy", "Out of time", "Other"];
+
+function SkipOrSwap({
+  ex,
+  onSkip,
+  onSwap,
+}: {
+  ex: Exercise;
+  onSkip: (reason: string) => void;
+  onSwap: (name: string) => void;
+}) {
+  const [open, setOpen] = useState<null | "skip" | "swap">(null);
+  const [name, setName] = useState("");
+  return (
+    <div className="mt-5">
+      <div className="flex gap-3">
+        <button onClick={() => setOpen(open === "skip" ? null : "skip")} className="label !text-faint hover:!text-muted cursor-pointer">
+          Skip this exercise
+        </button>
+        <button onClick={() => setOpen(open === "swap" ? null : "swap")} className="label !text-faint hover:!text-muted cursor-pointer">
+          Did something else instead
+        </button>
+      </div>
+      {open === "skip" && (
+        <div className="flex flex-wrap gap-1.5 mt-2">
+          {SKIP_REASONS.map((r) => (
+            <button
+              key={r}
+              onClick={() => onSkip(r)}
+              className="display text-[11px] tracking-[0.06em] border border-line-strong text-muted px-2.5 py-1.5 cursor-pointer hover:text-ink"
+            >
+              {r}
+            </button>
+          ))}
+        </div>
+      )}
+      {open === "swap" && (
+        <div className="flex items-center gap-2 mt-2">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={`What you did instead of ${ex.name}`}
+            className={`${inputClass} !py-1.5 !px-2 !text-[12px] flex-1`}
+          />
+          <Button size="sm" disabled={!name.trim()} onClick={() => onSwap(name)}>
+            Log it
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Guided session ───────────────────────────────────────────────────────────
 
 export default function SessionLogger({
   sessionKey,
   initialDate,
+  mode: modeProp,
   onClose,
 }: {
   sessionKey: SessionKey;
   initialDate?: string;
+  /** Full gym session, the short version, or the home fallback. */
+  mode?: SessionMode;
   onClose: () => void;
 }) {
   // Resolved, not the code template — this is the workout she actually does, so
   // it has to reflect anything the coach swapped, added, or dropped.
-  const { logs, addLog, askCoach, overrides, sessions } = useApp();
+  const { logs, addLog, askCoach, overrides, sessions, activePhase, planConfig } = useApp();
   const session = sessions[sessionKey];
+  const mode: SessionMode = modeProp ?? (sessionKey === "H1" ? "home" : sessionKey === "S1" ? "short" : "full");
 
   // Tier structure of this session: where the essential (Tier A) block ends and
   // whether there's anything past it. Drives the rail, the duration estimate, and
@@ -329,6 +391,55 @@ export default function SessionLogger({
     sessionRPE: null,
     lastSetRIR: null,
   });
+  // ── Per-exercise records: what was actually done, kept apart from the plan ──
+  // Everything she changes in-session (skip, swap, equipment, per-hand) lives in
+  // log.exercises, so it survives a reload with the draft and is saved as-is.
+  // None of it touches the template.
+  const recOf = (id: string): ExerciseRecord | undefined => log.exercises?.[id];
+  const setRec = (id: string, patch: Partial<ExerciseRecord>) =>
+    setLog((l) => ({
+      ...l,
+      exercises: { ...(l.exercises ?? {}), [id]: { ...(l.exercises?.[id] ?? { name: "" }), ...patch } },
+    }));
+  const dropRec = (id: string) =>
+    setLog((l) => {
+      const next = { ...(l.exercises ?? {}) };
+      delete next[id];
+      const sets = Object.fromEntries(Object.entries(l.sets).filter(([k]) => !k.startsWith(`${id}_s`)));
+      return { ...l, exercises: next, sets };
+    });
+  // A substitution takes the planned lift's slot for this session only.
+  const exercises: Exercise[] = useMemo(() => {
+    const subs: Record<string, Exercise> = {};
+    for (const [id, r] of Object.entries(log.exercises ?? {})) {
+      if (!r.substitutedFor) continue;
+      const orig = session.exercises.find((e) => e.id === r.substitutedFor!.id);
+      subs[r.substitutedFor.id] = {
+        id,
+        name: r.name,
+        sets: orig?.sets ?? 2,
+        reps: orig?.reps ?? "",
+        target: "your call",
+        tier: orig?.tier,
+        rest: orig?.rest,
+        loadType: r.loadType ?? "external",
+        weighted: (r.loadType ?? "external") === "external",
+        ...(r.loadBasis ? { loadBasis: r.loadBasis } : {}),
+      };
+    }
+    return session.exercises.map((e) => subs[e.id] ?? e);
+  }, [log.exercises, session.exercises]);
+  /** Rows for an exercise: the plan's sets (doubled for "each side"), plus any
+   *  repeated sets she added. */
+  const rowCount = (ex: Exercise) => {
+    let max = -1;
+    for (const k of Object.keys(log.sets)) {
+      const m = k.match(/^(.*)_s(\d+)$/);
+      if (m && m[1] === ex.id) max = Math.max(max, Number(m[2]));
+    }
+    return Math.max(ex.sets * (ex.side === "each" ? 2 : 1), max + 1);
+  };
+
   // When Begin was pressed — the session's real length, auto-filled at the end
   // and editable there. Nothing wrote this before, so durations were absent or
   // came from the old v1 import (hence the 1- and 2-minute "sessions").
@@ -396,7 +507,7 @@ export default function SessionLogger({
   // Announce each exercise as you reach it.
   useEffect(() => {
     if (!voiceOn || stage.name !== "exercise") return;
-    const ex = session.exercises[stage.idx];
+    const ex = exercises[stage.idx];
     if (!ex) return;
     if (ex.id === "g1_note") {
       speak(ex.name);
@@ -419,39 +530,59 @@ export default function SessionLogger({
   // trims what's offered. See lib/prescribe.ts.
   const begin = () => {
     setLog((l) => {
-      const next: Record<string, SetEntry> = {};
-      for (const ex of session.exercises) {
-        for (let i = 0; i < ex.sets; i++) {
+      const next: Record<string, SetEntry> = { ...l.sets };
+      const records = { ...(l.exercises ?? {}) };
+      for (const ex of exercises) {
+        const rows = rowCount(ex);
+        for (let i = 0; i < rows; i++) {
           const key = `${ex.id}_s${i}`;
           // NEVER overwrite a set she's already typed into. Re-entering a session
           // (e.g. one started yesterday) must keep her logged weights/reps, not
           // reset them to the prescription's previous-session default.
           const existing = l.sets[key];
-          if (
-            existing &&
-            (existing.reps || existing.weight || existing.duration || existing.assistWeight)
-          ) {
-            next[key] = existing;
-            continue;
-          }
+          if (existing && (existing.reps || existing.weight || existing.duration || existing.assistWeight)) continue;
+          const planIdx = ex.side === "each" ? Math.floor(i / 2) : i;
           const { source, ...entry } = prescribeSet({
             exercise: ex,
-            previous: prev?.data.sets[key],
+            previous: prev?.data.sets[`${ex.id}_s${planIdx}`] ?? prev?.data.sets[key],
             readiness,
           });
           void source;
-          if (entry.reps || entry.weight || entry.duration) next[key] = entry;
+          // How the set is done, from the plan: side, hold, band.
+          const side = ex.side === "L" || ex.side === "R" ? ex.side : ex.side === "each" ? (i % 2 === 0 ? "L" : "R") : undefined;
+          // Band and bodyweight work with nothing to carry forward starts at the
+          // plan's reps (low end of a range), so "10 reps, 2-sec hold" is one tap.
+          const planReps = ex.reps.match(/\d+/)?.[0];
+          const unloaded = ex.weighted === false && !ex.timed && ex.loadType !== "assistance";
+          const shaped: SetEntry = {
+            ...entry,
+            ...(!entry.reps && unloaded && planReps ? { reps: planReps } : {}),
+            ...(side ? { side } : {}),
+            ...(ex.holdSec ? { holdSec: ex.holdSec } : {}),
+            ...(ex.band ? { band: ex.band } : {}),
+          };
+          if (shaped.reps || shaped.weight || shaped.duration || shaped.holdSec) next[key] = shaped;
+        }
+        // Equipment defaults to what she used last time for this lift, so
+        // comparisons line up without retyping it every session.
+        if (!records[ex.id]?.equipment) {
+          const lastEq = logs
+            .filter((r) => r.kind === "session")
+            .map((r) => (r.data as SessionLogData).exercises?.[ex.id]?.equipment)
+            .find(Boolean);
+          if (lastEq) records[ex.id] = { ...(records[ex.id] ?? { name: ex.name }), equipment: lastEq };
         }
       }
       // Record a version for every drill that offers one, defaulting to the
       // first, so the log always says which was done (she can switch it).
       const variants = { ...(l.variants ?? {}) };
-      for (const ex of session.exercises) {
+      for (const ex of exercises) {
         if (ex.variants?.length && !variants[ex.id]) variants[ex.id] = ex.variants[0].key;
       }
       return {
         ...l,
         sets: next,
+        exercises: records,
         ...(Object.keys(variants).length ? { variants } : {}),
       };
     });
@@ -478,7 +609,7 @@ export default function SessionLogger({
     setRestEndsAt(null);
     setShowNote(false);
     if (idx < 0) setStage({ name: "intro" });
-    else if (idx >= session.exercises.length) {
+    else if (idx >= exercises.length) {
       // Auto-fill the elapsed time on arrival; she can correct it below.
       const mins = elapsedMin();
       if (mins != null) setLog((l) => (l.durationMin == null ? { ...l, durationMin: mins } : l));
@@ -489,10 +620,14 @@ export default function SessionLogger({
   const handleSave = async () => {
     setSaving(true);
     setError(null);
-    // Only sets marked done are real — prefilled-but-unperformed sets drop out
+    const skipped = new Set(Object.entries(log.exercises ?? {}).filter(([, r]) => r.skipped).map(([id]) => id));
+    // Only sets marked done are real — prefilled-but-unperformed sets drop out,
+    // and a skipped exercise keeps no sets.
     const performedSets: Record<string, SetEntry> = {};
     for (const [key, entry] of Object.entries(log.sets)) {
-      if (doneSets[key] && (entry.reps || entry.weight || entry.duration || entry.assistWeight))
+      const id = key.replace(/_s\d+$/, "");
+      if (skipped.has(id)) continue;
+      if (doneSets[key] && (entry.reps || entry.weight || entry.duration || entry.assistWeight || entry.holdSec))
         performedSets[key] = entry;
     }
     // A version choice only means something for a drill she actually did.
@@ -500,10 +635,35 @@ export default function SessionLogger({
     const variants = Object.fromEntries(
       Object.entries(log.variants ?? {}).filter(([id]) => doneIds.has(id)),
     );
+    // The log's own memory of each exercise: its name and the dose PLANNED today,
+    // kept apart from the sets she did. Later plan edits never change these.
+    const records: Record<string, ExerciseRecord> = {};
+    session.exercises.forEach((ex, position) => {
+      const r = log.exercises?.[ex.id];
+      const variant = ex.variants?.find((v) => v.key === log.variants?.[ex.id]);
+      records[ex.id] = {
+        ...defaultRecord(ex),
+        ...(r ?? {}),
+        name: ex.name,
+        position,
+        planned: { sets: ex.sets, reps: variant?.reps ?? ex.reps, target: ex.target, ...(ex.rest ? { rest: ex.rest } : {}) },
+      };
+    });
+    for (const [id, r] of Object.entries(log.exercises ?? {})) {
+      if (!r.substitutedFor) continue;
+      const at = session.exercises.findIndex((e) => e.id === r.substitutedFor!.id);
+      records[id] = { ...r, position: at + 0.5, planned: null };
+    }
     const payload: SessionLogData = {
       ...log,
       sets: performedSets,
       variants: Object.keys(variants).length ? variants : undefined,
+      schemaVersion: 2,
+      mode,
+      planId: activePhase?.id && activePhase.id !== "seed" ? activePhase.id : null,
+      planName: activePhase?.name ?? null,
+      sessionLabel: session.label,
+      exercises: records,
     };
     try {
       const row = await api<LogRow>("/api/logs", {
@@ -561,13 +721,13 @@ export default function SessionLogger({
         {tiered && (
           <>
             <div className="flex gap-1 mt-3.5">
-              {session.exercises.map((e) => (
+              {exercises.map((e) => (
                 <span key={e.id} className={`flex-1 h-1.5 ${TIER_BAR[tierOf(e)]}`} />
               ))}
             </div>
             <div className="flex items-center gap-1.5 mt-2.5 flex-wrap">
               {(["A", "B", "C"] as Tier[]).map((t) => {
-                const n = session.exercises.filter((e) => tierOf(e) === t).length;
+                const n = exercises.filter((e) => tierOf(e) === t).length;
                 if (!n) return null;
                 return (
                   <span
@@ -723,37 +883,93 @@ export default function SessionLogger({
   // ── EXERCISE ──
   if (stage.name === "exercise") {
     const idx = stage.idx;
-    const ex: Exercise = session.exercises[idx];
+    const ex: Exercise = exercises[idx];
     const isInfoOnly = ex.id === "g1_note";
-    const isAssisted = ex.loadType === "assistance";
-    const weighted = ex.weighted !== false;
-    const prevTop = prev
-      ? Object.entries(prev.data.sets)
-          .filter(([k]) => k.startsWith(ex.id + "_s"))
-          .map(([, e]) => e)
-      : [];
-    const lastLine = prevTop.length
-      ? prevTop
-          .map((e) =>
-            ex.timed
-              ? e.duration
-              : isAssisted
-                ? `${e.reps ?? "?"}${e.assistWeight ? ` @${e.assistWeight} assist` : ""}`
-                : `${e.reps ?? "?"}${e.weight ? `×${e.weight}` : ""}`,
-          )
-          .filter(Boolean)
-          .join(" · ")
-      : null;
-    const allTimeMax = weighted ? exerciseMax(logs, ex.id) : 0;
+    const rec = recOf(ex.id);
+    const base = defaultRecord(ex);
+    const loadType = rec?.loadType ?? base.loadType ?? "external";
+    const isAssisted = loadType === "assistance";
+    const weighted = loadType === "external" && ex.weighted !== false;
+    const isBand = loadType === "band";
+    const basis = rec?.loadBasis ?? ex.loadBasis ?? null;
+    const skipped = !!rec?.skipped;
+    const swappedFrom = rec?.substitutedFor ?? null;
+    const planned = session.exercises.find((e) => e.id === (swappedFrom?.id ?? ex.id)) ?? ex;
+    const rows = rowCount(ex);
+    const unit = (Object.entries(log.sets).find(([k]) => k.startsWith(`${ex.id}_s`))?.[1]?.unit ?? "lb") as "lb" | "kg";
     const activeVariant = ex.variants?.length
       ? (ex.variants.find((v) => v.key === log.variants?.[ex.id]) ?? ex.variants[0])
       : null;
+    const fixedSide = ex.side === "L" || ex.side === "R" ? ex.side : null;
+    // Last comparable: same lift, same equipment, same load basis, same side,
+    // same version. Anything else is shown as a labelled reference, never compared.
+    const ctx = {
+      exerciseId: ex.id,
+      equipment: rec?.equipment ?? null,
+      loadBasis: basis,
+      side: fixedSide,
+      variant: activeVariant?.key ?? null,
+    };
+    const last = lastComparable(logs, ctx);
+    const best = weighted ? comparableBest(logs, ctx) : 0;
+    const fmtPast = (p: PastSet) =>
+      [
+        p.entry.side,
+        p.entry.duration,
+        p.entry.reps ? `${p.entry.reps}` : null,
+        p.entry.weight ? `×${p.entry.weight}${p.entry.unit === "kg" ? "kg" : ""}${p.record?.loadBasis === "per_hand" ? "/hand" : ""}` : null,
+        p.entry.assistWeight ? `@${p.entry.assistWeight} assist` : null,
+        p.entry.holdSec ? `${p.entry.holdSec}s hold` : null,
+      ]
+        .filter(Boolean)
+        .join(" ");
+    const shortDate = (d: string) =>
+      new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+    const copyLast = () => {
+      const src = last.sets;
+      if (!src.length) return;
+      setLog((l) => {
+        const sets = { ...l.sets };
+        let n = 0;
+        for (let i = 0; i < Math.max(rows, src.length); i++) {
+          const key = `${ex.id}_s${i}`;
+          if (doneSets[key]) continue;
+          const from = src[Math.min(n, src.length - 1)];
+          n++;
+          const { extra, ...entry } = from.entry;
+          void extra;
+          sets[key] = { ...entry, ...(i >= ex.sets ? { extra: true } : {}) };
+          if (n >= src.length) break;
+        }
+        return { ...l, sets };
+      });
+    };
+    const addSet = () => {
+      const key = `${ex.id}_s${rows}`;
+      const prevEntry = log.sets[`${ex.id}_s${rows - 1}`] ?? {};
+      setEntry(key, { ...prevEntry, extra: true });
+    };
+    const setUnit = (u: "lb" | "kg") =>
+      setLog((l) => ({
+        ...l,
+        sets: Object.fromEntries(
+          Object.entries(l.sets).map(([k, v]) => [k, k.startsWith(`${ex.id}_s`) ? { ...v, unit: u } : v]),
+        ),
+      }));
+    const setBand = (band: string) =>
+      setLog((l) => ({
+        ...l,
+        sets: Object.fromEntries(
+          Object.entries(l.sets).map(([k, v]) => [k, k.startsWith(`${ex.id}_s`) ? { ...v, band } : v]),
+        ),
+      }));
 
     // Voice logging fills the first not-yet-completed set of this exercise.
     voiceFillRef.current = (text: string) => {
       const { reps, weight } = parseSetSpeech(text);
       if (!reps && !weight) return;
-      for (let i = 0; i < ex.sets; i++) {
+      for (let i = 0; i < rows; i++) {
         const key = `${ex.id}_s${i}`;
         if (!doneSets[key]) {
           const cur = log.sets[key] ?? {};
@@ -775,6 +991,11 @@ export default function SessionLogger({
             ← Exit
           </button>
           <div className="flex items-center gap-3">
+            {mode !== "full" && (
+              <span className="display text-[10px] tracking-[0.1em] border border-hold text-hold px-1.5 py-0.5">
+                {mode === "short" ? "Short version" : "Home"}
+              </span>
+            )}
             {speechSupported() && (
               <button
                 onClick={toggleVoice}
@@ -790,17 +1011,17 @@ export default function SessionLogger({
             )}
             <span className="stat-num text-[15px] text-muted">
               {idx + 1}
-              <span className="text-faint">/{session.exercises.length}</span>
+              <span className="text-faint">/{exercises.length}</span>
             </span>
           </div>
         </div>
         <div className="flex gap-1 mt-3">
-          {session.exercises.map((e, i) => (
+          {exercises.map((e, i) => (
             <span
               key={e.id}
               className={`flex-1 h-[4px] ${TIER_BAR[tierOf(e)]} ${
                 i === idx ? "ring-1 ring-inset ring-white" : i > idx ? "opacity-40" : ""
-              }`}
+              } ${recOf(e.id)?.skipped ? "opacity-20" : ""}`}
             />
           ))}
         </div>
@@ -815,14 +1036,30 @@ export default function SessionLogger({
             </span>
           </div>
         )}
-        <h2 className={`display-i text-[38px] text-ink leading-[0.95] ${tiered ? "mt-2.5" : "mt-6"}`}>
+        <h2 className={`display-i text-[38px] text-ink leading-[0.95] ${tiered ? "mt-2.5" : "mt-6"} ${skipped ? "line-through opacity-50" : ""}`}>
           {ex.name}
         </h2>
+        {swappedFrom && (
+          <div className="label !text-hold mt-1.5">
+            In place of {swappedFrom.name} · today only{" "}
+            <button
+              onClick={() => {
+                dropRec(ex.id);
+                setRec(swappedFrom.id, { skipped: false, skipReason: undefined });
+              }}
+              className="!text-faint hover:!text-muted cursor-pointer underline"
+            >
+              undo
+            </button>
+          </div>
+        )}
+        {/* PLANNED — the plan's dose, kept apart from what she does below. */}
         <div className="flex items-center gap-3 mt-2.5 flex-wrap">
+          <span className="label !text-faint">Planned</span>
           <span className="label !text-muted">
-            {activeVariant ? activeVariant.reps.toUpperCase() : `${ex.sets} × ${ex.reps.toUpperCase()}`}
+            {activeVariant ? activeVariant.reps.toUpperCase() : `${planned.sets} × ${planned.reps.toUpperCase()}`}
           </span>
-          <TargetEditor ex={ex} />
+          {!swappedFrom && <TargetEditor ex={ex} />}
         </div>
         {ex.variants && ex.variants.length > 1 && (
           <div className="mt-3">
@@ -851,10 +1088,25 @@ export default function SessionLogger({
             )}
           </div>
         )}
-        {lastLine && (
-          <div className="mt-3 border border-line-strong inline-flex items-center gap-2 px-2.5 py-1.5">
-            <span className="label !text-[9px]">Last</span>
-            <span className="num text-[13px] text-ink">{lastLine}</span>
+
+        {/* Last comparable — one tap copies it into the sets below. */}
+        {!isInfoOnly && !skipped && (
+          <div className="mt-3">
+            {last.sets.length ? (
+              <button
+                onClick={copyLast}
+                className="border border-line-strong inline-flex items-center gap-2 px-2.5 py-1.5 cursor-pointer hover:border-accent group"
+              >
+                <span className="label !text-[9px]">Last · {shortDate(last.sets[0].date)}</span>
+                <span className="num text-[13px] text-ink">{last.sets.map(fmtPast).join(" · ")}</span>
+                <span className="label !text-accent group-hover:brightness-110">Copy</span>
+              </button>
+            ) : last.reference ? (
+              <div className="text-[11px] text-faint leading-snug">
+                No earlier set on this setup. On a different or unrecorded setup ({shortDate(last.reference.date)}):{" "}
+                <span className="num text-muted">{fmtPast(last.reference)}</span> — not compared.
+              </div>
+            ) : null}
           </div>
         )}
         {ex.note && (
@@ -873,9 +1125,77 @@ export default function SessionLogger({
           </div>
         )}
 
-        {/* Sets */}
-        {!isInfoOnly && (
+        {/* Setup: equipment, per hand / total, unit, band. Saved with the log so
+            sets on different equipment are never compared. */}
+        {!isInfoOnly && !skipped && (weighted || isAssisted || isBand) && (
+          <div className="mt-4 border border-line p-2.5 space-y-2">
+            {(weighted || isAssisted) && (
+              <div className="flex items-center gap-2">
+                <span className="label !text-[9px] w-16 shrink-0">Machine</span>
+                <input
+                  value={rec?.equipment ?? ""}
+                  placeholder="optional — which machine / gym"
+                  onChange={(e) => setRec(ex.id, { equipment: e.target.value || undefined })}
+                  className={`${inputClass} !py-1.5 !px-2 !text-[12px] flex-1`}
+                />
+              </div>
+            )}
+            {weighted && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="label !text-[9px] w-16 shrink-0">Weight is</span>
+                {(["total", "per_hand"] as const).map((b) => (
+                  <button
+                    key={b}
+                    onClick={() => setRec(ex.id, { loadBasis: basis === b ? undefined : b })}
+                    className={`display text-[11px] tracking-[0.06em] border px-2 py-1 cursor-pointer ${
+                      basis === b ? "border-accent bg-accent text-accent-ink" : "border-line-strong text-muted hover:text-ink"
+                    }`}
+                  >
+                    {b === "total" ? "Total" : "Per hand"}
+                  </button>
+                ))}
+                <span className="flex-1" />
+                {(["lb", "kg"] as const).map((u) => (
+                  <button
+                    key={u}
+                    onClick={() => setUnit(u)}
+                    className={`display text-[11px] tracking-[0.06em] border px-2 py-1 cursor-pointer ${
+                      unit === u ? "border-accent text-accent" : "border-line-strong text-faint hover:text-muted"
+                    }`}
+                  >
+                    {u}
+                  </button>
+                ))}
+              </div>
+            )}
+            {isBand && (
+              <div className="flex items-center gap-2">
+                <span className="label !text-[9px] w-16 shrink-0">Band</span>
+                <input
+                  value={log.sets[`${ex.id}_s0`]?.band ?? ex.band ?? ""}
+                  onChange={(e) => setBand(e.target.value)}
+                  className={`${inputClass} !py-1.5 !px-2 !text-[12px] flex-1`}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Sets — what she did */}
+        {!isInfoOnly && skipped && !swappedFrom && (
+          <div className="mt-6 border border-dashed border-line-strong p-3.5">
+            <div className="label !text-faint">Skipped{rec?.skipReason ? ` · ${rec.skipReason}` : ""}</div>
+            <button
+              onClick={() => setRec(ex.id, { skipped: false, skipReason: undefined })}
+              className="label !text-accent mt-2 cursor-pointer"
+            >
+              Undo skip
+            </button>
+          </div>
+        )}
+        {!isInfoOnly && !skipped && (
           <div className="mt-6 space-y-3">
+            <div className="label !text-faint">Did</div>
             {logVoice.supported && (
               <div>
                 <button
@@ -898,71 +1218,133 @@ export default function SessionLogger({
                 )}
               </div>
             )}
-            {Array.from({ length: ex.sets }).map((_, i) => {
+            {Array.from({ length: rows }).map((_, i) => {
               const key = `${ex.id}_s${i}`;
               const entry = log.sets[key] ?? {};
               const done = !!doneSets[key];
+              const isExtra = !!entry.extra || i >= ex.sets * (ex.side === "each" ? 2 : 1);
               return (
-                <div key={key} className={`flex items-end gap-3 ${done ? "opacity-60" : ""}`}>
-                  <span className="label !text-[10px] w-7 pb-3 shrink-0">S{i + 1}</span>
-                  {ex.timed ? (
-                    <div className="flex-1">
-                      <input
-                        type="text"
-                        placeholder="45 sec"
-                        value={entry.duration ?? ""}
-                        onChange={(e) => setEntry(key, { ...entry, duration: e.target.value })}
-                        className={`${inputClass} stat-num !text-[20px] text-center`}
+                <div key={key} className={`${done ? "opacity-60" : ""}`}>
+                  <div className="flex items-end gap-2">
+                    <span className="label !text-[10px] w-7 pb-3 shrink-0">
+                      {isExtra ? "+" : "S"}
+                      {i + 1}
+                    </span>
+                    {(ex.side === "each" || fixedSide) && (
+                      <button
+                        onClick={() => !fixedSide && setEntry(key, { ...entry, side: entry.side === "L" ? "R" : "L" })}
+                        className={`display w-9 h-[46px] mb-[17px] text-[14px] shrink-0 border ${
+                          fixedSide ? "border-line text-muted" : "border-line-strong text-ink cursor-pointer hover:border-accent"
+                        }`}
+                        aria-label="side"
+                      >
+                        {entry.side ?? fixedSide ?? "—"}
+                      </button>
+                    )}
+                    {ex.timed ? (
+                      <div className="flex-1">
+                        <input
+                          type="text"
+                          placeholder="45 sec"
+                          value={entry.duration ?? ""}
+                          onChange={(e) => setEntry(key, { ...entry, duration: e.target.value })}
+                          className={`${inputClass} stat-num !text-[20px] text-center`}
+                        />
+                        <div className="label !text-[9px] text-center mt-1">Duration</div>
+                      </div>
+                    ) : (
+                      <Stepper
+                        value={entry.reps ?? ""}
+                        onChange={(v) => setEntry(key, { ...entry, reps: v })}
+                        step={1}
+                        label="Reps"
                       />
-                      <div className="label !text-[9px] text-center mt-1">Duration</div>
-                    </div>
-                  ) : (
-                    <Stepper
-                      value={entry.reps ?? ""}
-                      onChange={(v) => setEntry(key, { ...entry, reps: v })}
-                      step={1}
-                      label="Reps"
-                    />
-                  )}
-                  {isAssisted && (
-                    <Stepper
-                      value={entry.assistWeight ?? ""}
-                      onChange={(v) => setEntry(key, { ...entry, assistWeight: v })}
-                      step={5}
-                      label="Assist lbs"
-                    />
-                  )}
-                  {weighted && (
-                    <Stepper
-                      value={entry.weight ?? ""}
-                      onChange={(v) => setEntry(key, { ...entry, weight: v })}
-                      step={5}
-                      label="Lbs"
-                    />
-                  )}
-                  <button
-                    onClick={() => completeSet(key, i === ex.sets - 1)}
-                    aria-label={`set ${i + 1} done`}
-                    className={`display w-12 h-[46px] mb-[17px] text-[18px] shrink-0 cursor-pointer transition-colors ${
-                      done
-                        ? "bg-accent text-accent-ink tick"
-                        : "border border-line-strong text-faint hover:border-accent hover:text-accent"
-                    }`}
-                  >
-                    ✓
-                  </button>
+                    )}
+                    {isAssisted && (
+                      <Stepper
+                        value={entry.assistWeight ?? ""}
+                        onChange={(v) => setEntry(key, { ...entry, assistWeight: v })}
+                        step={5}
+                        label={`Assist ${unit}`}
+                      />
+                    )}
+                    {weighted && (
+                      <Stepper
+                        value={entry.weight ?? ""}
+                        onChange={(v) => setEntry(key, { ...entry, weight: v, unit })}
+                        step={unit === "kg" ? 2.5 : 5}
+                        label={`${unit}${basis === "per_hand" ? " / hand" : ""}`}
+                      />
+                    )}
+                    {(isBand || ex.holdSec) && (
+                      <div className="w-16 shrink-0">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          value={entry.holdSec ?? ""}
+                          placeholder="0"
+                          onChange={(e) => setEntry(key, { ...entry, holdSec: e.target.value })}
+                          className={`${inputClass} stat-num !text-[20px] text-center !px-1`}
+                        />
+                        <div className="label !text-[9px] text-center mt-1">Hold s</div>
+                      </div>
+                    )}
+                    <button
+                      onClick={() => completeSet(key, i === rows - 1)}
+                      aria-label={`set ${i + 1} done`}
+                      className={`display w-12 h-[46px] mb-[17px] text-[18px] shrink-0 cursor-pointer transition-colors ${
+                        done
+                          ? "bg-accent text-accent-ink tick"
+                          : "border border-line-strong text-faint hover:border-accent hover:text-accent"
+                      }`}
+                    >
+                      ✓
+                    </button>
+                  </div>
                 </div>
               );
             })}
-            {weighted && allTimeMax > 0 && (
-              <div className="label !text-[9px]">All-time top set: {allTimeMax} lbs</div>
-            )}
+            <div className="flex items-center gap-2 flex-wrap">
+              <button onClick={addSet} className="display text-[11px] tracking-[0.08em] border border-line-strong text-muted px-2.5 py-1.5 cursor-pointer hover:text-accent hover:border-accent">
+                + Repeat a set
+              </button>
+              {weighted && best > 0 && (
+                <span className="label !text-[9px]">
+                  Best on this setup: {best} lb{basis === "per_hand" ? "/hand" : ""}
+                </span>
+              )}
+            </div>
           </div>
         )}
         {isInfoOnly && ex.note && !showNote && (
           <div className="text-[13px] text-muted leading-relaxed mt-5 border-l-[3px] border-hold pl-3">
             {ex.note}
           </div>
+        )}
+
+        {/* Skip or swap — for today only; the plan is untouched. */}
+        {!isInfoOnly && !skipped && !swappedFrom && (
+          <SkipOrSwap
+            ex={ex}
+            onSkip={(reason) => {
+              setRec(ex.id, { skipped: true, skipReason: reason });
+              goTo(idx + 1);
+            }}
+            onSwap={(name) => {
+              const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 24) || "sub";
+              const known = Object.values(sessions)
+                .flatMap((s) => s.exercises)
+                .find((e) => e.name.toLowerCase() === name.trim().toLowerCase());
+              const id = known && known.id !== ex.id ? known.id : `x_${slug}`;
+              setRec(ex.id, { skipped: true, skipReason: `swapped for ${name.trim()}` });
+              setRec(id, {
+                name: known?.name ?? name.trim(),
+                substitutedFor: { id: ex.id, name: ex.name },
+                loadType: known ? defaultRecord(known).loadType : "external",
+                ...(known?.loadBasis ? { loadBasis: known.loadBasis } : {}),
+              });
+            }}
+          />
         )}
 
         {/* Nav */}
@@ -983,7 +1365,7 @@ export default function SessionLogger({
               }
             }}
           >
-            {idx === session.exercises.length - 1 ? "Finish →" : "Next →"}
+            {idx === exercises.length - 1 ? "Finish →" : "Next →"}
           </Button>
         </div>
 
@@ -1041,7 +1423,7 @@ export default function SessionLogger({
       <div className="px-5 pb-8 fade-up">
         <div className="pt-6">
           <button
-            onClick={() => goTo(session.exercises.length - 1)}
+            onClick={() => goTo(exercises.length - 1)}
             className="label hover:text-muted cursor-pointer"
           >
             ← Back
@@ -1210,22 +1592,12 @@ export default function SessionLogger({
   // ── SAVED ──
   const row = stage.row;
   const data = row.data as SessionLogData;
-  const vol = sessionVolume(data);
-  const prevVol = prev ? sessionVolume(prev.data) : 0;
-  const prs = session.exercises
-    .filter((ex) => ex.weighted !== false)
-    .map((ex) => {
-      const top = Math.max(
-        0,
-        ...Object.entries(data.sets)
-          .filter(([k]) => k.startsWith(ex.id + "_s"))
-          .map(([, e]) => Number(e.weight) || 0),
-      );
-      const prevMax = exerciseMax(logs, ex.id, row.id);
-      return top > 0 && top > prevMax ? { name: ex.name, top, prevMax } : null;
-    })
-    .filter((p): p is NonNullable<typeof p> => p !== null);
-
+  // Volume counts only FULL sessions (a short or home session can't inflate it),
+  // and records only compare like with like (lib/sets.ts).
+  const vol = mode === "full" ? sessionVolumeLb(data) : 0;
+  const prevVol = mode === "full" && prev && (prev.data.mode ?? "full") === "full" ? sessionVolumeLb(prev.data) : 0;
+  const prs = sessionPRs(logs, row as LogRow & { data: SessionLogData });
+  const skippedNames = Object.values(data.exercises ?? {}).filter((r) => r.skipped).map((r) => r.name);
   return (
     <div className="px-5 pb-8 fade-up">
       <div className="pt-6 flex justify-between items-baseline">
@@ -1243,7 +1615,7 @@ export default function SessionLogger({
           <div className="stat-num text-[24px] text-ink">
             {vol >= 1000 ? `${Math.round(vol / 100) / 10}K` : vol}
           </div>
-          <div className="label mt-1.5">Volume lbs</div>
+          <div className="label mt-1.5">{mode === "full" ? "Volume lbs" : `${MODE_LABEL[mode]} · no volume`}</div>
           {prevVol > 0 && (
             <div className="mt-1">
               <Delta value={Math.round(((vol - prevVol) / prevVol) * 100)} unit="%" />
@@ -1262,11 +1634,13 @@ export default function SessionLogger({
         <div className="mt-4 border border-accent/50 p-3.5">
           <div className="label !text-accent mb-2">Personal records</div>
           {prs.map((pr) => (
-            <div key={pr.name} className="flex justify-between items-baseline mb-1">
-              <span className="text-[13px] text-ink font-semibold">{pr.name}</span>
+            <div key={pr.name + pr.equipment} className="flex justify-between items-baseline mb-1">
+              <span className="text-[13px] text-ink font-semibold">
+                {pr.name}
+                {pr.equipment ? <span className="text-faint font-normal"> · {pr.equipment}</span> : null}
+              </span>
               <span className="num text-[13px] text-accent">
-                {pr.prevMax > 0 ? `${pr.prevMax} → ` : ""}
-                {pr.top} lbs
+                {pr.previous} → {pr.top} {pr.unit}
               </span>
             </div>
           ))}
@@ -1274,10 +1648,13 @@ export default function SessionLogger({
       )}
 
       <div className="text-xs text-muted mt-4">
-        Knee {data.kneeStart}→{data.kneeEnd}
-        {data.ptDone ? " · PT done" : ""} · cooldown{" "}
-        {data.cooldownCount}/{data.cooldownTotal}
+        {MODE_LABEL[mode]} · knee {data.kneeStart ?? "—"}→{data.kneeEnd ?? "—"}
+        {data.ptDone ? " · PT done" : ""} · cooldown {data.cooldownCount}/{data.cooldownTotal}
+        {skippedNames.length ? ` · skipped: ${skippedNames.join(", ")}` : ""}
       </div>
+      {mode === "full" && planConfig.check.enabled && planConfig.check.sessions.includes(sessionKey) && (
+        <div className="text-xs text-faint mt-1.5">Tomorrow morning, Today asks how the stairs felt. That answer decides the next step.</div>
+      )}
 
       <div className="flex gap-2.5 mt-6">
         <Button

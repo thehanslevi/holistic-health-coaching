@@ -17,6 +17,8 @@ import { useApp } from "@/components/AppShell";
 import ShareWeek from "@/components/ShareWeek";
 import RecalibrationCard from "@/components/progress/RecalibrationCard";
 import ExportData from "@/components/ExportData";
+import WeeklyReview from "@/components/progress/WeeklyReview";
+import ImportWorkouts from "@/components/progress/ImportWorkouts";
 
 function WeekReview() {
   const [content, setContent] = useState<string | null>(null);
@@ -109,6 +111,9 @@ export default function ProgressView() {
         </div>
       )}
 
+      {/* The weekly loop, counted from the logs: did / responded / next. */}
+      <WeeklyReview />
+      <ImportWorkouts />
       {!nothingYet && <RecalibrationCard />}
 
       {!nothingYet && <WeekReview />}

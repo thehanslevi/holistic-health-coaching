@@ -78,7 +78,13 @@ export function nextWorkout(input: {
 }): NextWorkout {
   const config = input.config ?? defaultPlanConfig();
   const now = input.now ?? new Date(`${input.today}T08:00:00`);
-  const key = config.fullSession;
+  // Next in the rotation after the last full workout of it she did.
+  const seq = config.sequence.length ? config.sequence : [config.fullSession];
+  const lastInSeq = [...input.logs]
+    .filter((r) => isSessionLog(r) && seq.includes(r.data.sessionKey as SessionKey) && sessionModeOf(r.data) === "full")
+    .sort((a, b) => b.logged_at.localeCompare(a.logged_at) || b.created_at.localeCompare(a.created_at))[0];
+  const i = lastInSeq ? seq.indexOf((lastInSeq.data as { sessionKey: SessionKey }).sessionKey) : -1;
+  const key = seq[(i + 1) % seq.length];
   const full = input.sessions[key];
   const short = config.shortSession ? input.sessions[config.shortSession] : null;
   const minutes = sessionDuration(full?.exercises ?? []).normal;

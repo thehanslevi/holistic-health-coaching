@@ -10,7 +10,10 @@ import {
 } from "react";
 import { api } from "@/lib/client";
 import { resolveProgram, type ProgramSessions } from "@/lib/program-resolve";
-import type { LogRow, Phase, ProgramOverride } from "@/lib/types";
+import type { LogRow, Phase, ProgramOverride, SessionMode } from "@/lib/types";
+import { planConfigOf, type PlanConfig } from "@/lib/plan";
+import type { ScheduleMove } from "@/lib/schedule";
+import type { ProgramChangeLite } from "@/lib/plan-history";
 import TodayView from "@/components/today/TodayView";
 import TrainView from "@/components/train/TrainView";
 import ProgressView from "@/components/progress/ProgressView";
@@ -50,10 +53,18 @@ type AppContextValue = {
   // that renders exercises must read this, never SESSIONS directly — otherwise
   // the coach swaps a lift and her logger keeps showing the old one.
   sessions: ProgramSessions;
+  /** The active plan's rules (full/short/home, weekly floor, check, ladder). */
+  planConfig: PlanConfig;
+  /** "Move it" notes for the next workout. */
+  moves: ScheduleMove[];
+  refreshMoves: () => Promise<void>;
+  /** Program-change audit (for the decision's dose history). */
+  changes: ProgramChangeLite[];
+  refreshChanges: () => Promise<void>;
 };
 
 export type TrainIntent =
-  | { type: "session"; sessionKey: string; date?: string }
+  | { type: "session"; sessionKey: string; date?: string; mode?: SessionMode }
   | { type: "run"; date?: string }
   | { type: "xtrain"; date?: string };
 
@@ -106,6 +117,12 @@ export default function AppShell() {
   const [logsLoading, setLogsLoading] = useState(true);
   const [overrides, setOverrides] = useState<Record<string, ProgramOverride>>({});
   const [activePhase, setActivePhase] = useState<Phase | null>(null);
+  const [moves, setMoves] = useState<ScheduleMove[]>([]);
+  const [changes, setChanges] = useState<ProgramChangeLite[]>([]);
+  const planConfig = useMemo(
+    () => planConfigOf(activePhase?.config ?? null, activePhase?.phase_number),
+    [activePhase?.config, activePhase?.phase_number],
+  );
 
   // One resolve for the whole app. Recomputes when the coach edits the program
   // (snapshot changes on the phase) or a target override moves.
@@ -169,11 +186,28 @@ export default function AppShell() {
     }
   }, []);
 
+  const refreshMoves = useCallback(async () => {
+    try {
+      setMoves(await api<ScheduleMove[]>("/api/schedule"));
+    } catch {
+      /* no moves is the default */
+    }
+  }, []);
+  const refreshChanges = useCallback(async () => {
+    try {
+      setChanges(await api<ProgramChangeLite[]>("/api/program/changes"));
+    } catch {
+      /* decision falls back to "no dose change recorded" */
+    }
+  }, []);
+
   useEffect(() => {
     refreshLogs();
     refreshOverrides();
     refreshPhase();
-  }, [refreshLogs, refreshOverrides, refreshPhase]);
+    refreshMoves();
+    refreshChanges();
+  }, [refreshLogs, refreshOverrides, refreshPhase, refreshMoves, refreshChanges]);
 
   const value = useMemo<AppContextValue>(
     () => ({
@@ -234,8 +268,13 @@ export default function AppShell() {
       activePhase,
       refreshPhase,
       sessions,
+      planConfig,
+      moves,
+      refreshMoves,
+      changes,
+      refreshChanges,
     }),
-    [tab, coachDraft, trainIntent, logs, logsLoading, refreshLogs, refreshOverrides, overrides, activePhase, refreshPhase, sessions],
+    [tab, coachDraft, trainIntent, logs, logsLoading, refreshLogs, refreshOverrides, overrides, activePhase, refreshPhase, sessions, planConfig, moves, refreshMoves, changes, refreshChanges],
   );
 
   return (

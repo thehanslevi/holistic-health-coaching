@@ -60,12 +60,6 @@ const fmt = (iso: string) =>
 const stairsWord = (v: string | null | undefined) => STAIRS_OPTIONS.find((o) => o.value === v)?.label ?? null;
 const SYMPTOM: Record<string, string> = { none: "no symptoms", mild: "mild symptoms", more: "more than mild symptoms" };
 
-function runMinutes(t: string): number | null {
-  const parts = String(t ?? "").split(":").map(Number);
-  if (!parts.length || parts.some((n) => !Number.isFinite(n))) return null;
-  return parts.length === 3 ? parts[0] * 60 + parts[1] + parts[2] / 60 : parts.length === 2 ? parts[0] + parts[1] / 60 : null;
-}
-
 export function weekReview(input: {
   logs: LogRow[];
   sessions: ProgramSessions;
@@ -73,6 +67,8 @@ export function weekReview(input: {
   weekStart: string;
   today: string;
   looseWorkouts?: LooseWorkout[];
+  /** When the active plan started; its floor isn't applied to earlier weeks. */
+  planSince?: string | null;
 }): WeekReview {
   const config = input.config ?? defaultPlanConfig();
   const start = input.weekStart;
@@ -153,7 +149,8 @@ export function weekReview(input: {
     if (d.schemaVersion === 2 && knee.end == null) missing.push(`${fmt(s.logged_at)}: knee score at the end of the session not recorded`);
     if (d.schemaVersion === 2 && d.durationMin == null) missing.push(`${fmt(s.logged_at)}: session length not recorded`);
   }
-  if (!floor.met && start <= input.today && end < input.today) {
+  const beforePlan = !!input.planSince && end < input.planSince;
+  if (!floor.met && !beforePlan && end < input.today) {
     missing.push(`Weekly floor not met: ${floor.done} of ${floor.target} strength sessions`);
   }
 
@@ -252,7 +249,9 @@ export function coachSummary(input: {
   for (const w of weeks) {
     const f = weeklyFloor({ logs: input.logs, config, weekStart: w, watchStrength: (input.looseWorkouts ?? []).filter((x) => /strength|functional|core/i.test(x.type)).map((x) => ({ key: x.key, date: x.date })) });
     const parts = [`${f.full} full`, f.short ? `${f.short} short` : null, f.home ? `${f.home} home` : null, f.watchOnly ? `${f.watchOnly} watch-only` : null].filter(Boolean);
-    L.push(`- Week of ${fmt(w)}: ${f.done} of ${f.target} strength sessions (${parts.join(", ")})`);
+    const pre = input.planSince && addDays(w, 6) < input.planSince ? " — before this plan began" : "";
+    const count = pre ? `${f.done} strength session${f.done === 1 ? "" : "s"}` : `${f.done} of ${f.target} strength sessions`;
+    L.push(`- Week of ${fmt(w)}: ${count} (${parts.join(", ")})${pre}`);
   }
   if (!recent.length) L.push("- Nothing logged.");
   for (const r of recent) {

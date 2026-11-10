@@ -10,6 +10,28 @@ Decisions that shape the product, with the reason. Newest first.
 - **A logged workout is a record, not a view of the plan.** Completed sessions
   render from what was recorded. Plans may be edited, duplicated, retired or
   swapped freely; none of that may change how an old session reads or exports.
+- **Plans are phases.** A plan is an `hrl_phases` row: exercises in
+  `program_snapshot`, rules in `config`. One active at a time; others are kept
+  and can be reactivated (progression counts from reactivation).
+- **The next workout is computed, never stored.** "Move it" appends a note; it
+  can't create a duplicate and never creates a make-up. The weekly floor is a
+  fixed count per Mon–Sun week of what was done.
+- **Fallbacks count for the habit, not the training.** Short and home sessions
+  count once toward the weekly floor, are labelled as what they were, add no
+  volume and no PRs, and never advance progression. Watch-only strength counts
+  once unless a Volt lift log exists that day (then it's the same workout).
+- **Compare like with like.** Two sets compare only on the same exercise,
+  equipment, load basis, side and drill version. Unknown setup (old logs) only
+  compares with unknown. A first time on a new machine is a baseline, not a PR.
+- **One change at a time, confirmed by her.** The decision suggests repeat,
+  reduce or progress from the plan's rules; it never applies anything itself.
+  A missing required check means hold, even if earlier sessions earned a step.
+- **Workout identity.** `hrl_workouts.uuid` is the identity: HealthKit UUID
+  from the native shell, or an import key (the file's id, else
+  kind + start minute + length). Same file → same keys → nothing new.
+  Near-identical start/length/kind from another source = likely duplicate.
+- **The file stays on the phone.** Health Auto Export files are parsed in the
+  browser; only workout summary rows are sent. No GPS, no health metrics.
 - **Missing is not zero.** An unanswered check, a blank score, "didn't use
   stairs" and "no symptoms" are four different things and stay distinct
   everywhere — display, coach context, and progression.

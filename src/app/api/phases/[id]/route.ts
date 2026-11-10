@@ -38,7 +38,11 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/phases/[id
             .update({ status: "archived", overrides_snapshot: ovr ?? [], ended_on: todayISO() })
             .eq("id", active.id);
         }
-        await db.from("hrl_phases").update({ status: "active", ended_on: null }).eq("id", id);
+        // Reactivating keeps the plan's history; progression counts from today.
+        await db
+          .from("hrl_phases")
+          .update({ status: "active", ended_on: null, activated_on: todayISO() })
+          .eq("id", id);
 
         // Restore this phase's working targets.
         const snap = ((target as unknown as { overrides_snapshot?: OverrideSnap[] })

@@ -2,7 +2,6 @@
 
 import { useMemo } from "react";
 import { listWeekSummaries, type WeekMix } from "@/lib/analytics";
-import { ROLLING_TARGETS } from "@/lib/program";
 import { useApp } from "@/components/AppShell";
 
 const DOW = ["M", "T", "W", "T", "F", "S", "S"];
@@ -52,6 +51,7 @@ export default function HistoryOverlay({ onClose }: { onClose: () => void }) {
 }
 
 function WeekRow({ w }: { w: WeekMix }) {
+  const { planConfig } = useApp();
   const empty = w.activeDays === 0;
   return (
     <div className="flex items-center gap-3 py-3.5 border-b border-line">
@@ -76,7 +76,7 @@ function WeekRow({ w }: { w: WeekMix }) {
         <div className="w-[92px] shrink-0 text-right label !text-[9px] !text-faint">—</div>
       ) : (
         <div className="w-[92px] shrink-0 flex justify-end gap-2.5">
-          <Count n={w.strengthDone} unit="S" cls="text-ink" target={ROLLING_TARGETS.strength} />
+          <Count n={w.strengthDone} unit="S" cls="text-ink" target={planConfig.schedule.strengthPerWeek} />
           <Count n={w.aerobicDone} unit="A" cls="text-accent" />
           <Count n={w.restDays} unit="R" cls="text-muted" />
         </div>

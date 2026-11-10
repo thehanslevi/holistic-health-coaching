@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client";
-import { SESSIONS, runTraffic, type SessionKey } from "@/lib/program";
+import { SESSIONS, runTraffic } from "@/lib/program";
 import { kneeScores, sessionView } from "@/lib/log-view";
 import { computeCycle } from "@/lib/analytics";
 import {

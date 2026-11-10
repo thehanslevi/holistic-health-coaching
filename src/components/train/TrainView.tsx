@@ -4,8 +4,6 @@ import { useEffect, useState } from "react";
 import {
   PHASE,
   PHASE_DATES,
-  SESSIONS,
-  ACTIVE_SESSIONS,
   SESSION_ORDER,
   type SessionKey,
 } from "@/lib/program";
@@ -18,19 +16,29 @@ import HistoryList from "@/components/train/HistoryList";
 import ProgressionReview from "@/components/train/ProgressionReview";
 import ProgramReview from "@/components/train/ProgramReview";
 import ProgramView from "@/components/train/ProgramView";
+import PlansView from "@/components/train/PlansView";
+import type { SessionMode } from "@/lib/types";
 import { useApp } from "@/components/AppShell";
 
 type Screen =
   | { name: "home" }
-  | { name: "session"; key: SessionKey; date?: string }
+  | { name: "session"; key: SessionKey; date?: string; mode?: SessionMode }
   | { name: "run"; date?: string }
   | { name: "xtrain"; date?: string }
   | { name: "progression" }
   | { name: "program-review" }
-  | { name: "program" };
+  | { name: "program" }
+  | { name: "plans" };
 
 export default function TrainView() {
-  const { trainIntent, consumeTrainIntent, tab, activePhase } = useApp();
+  const { trainIntent, consumeTrainIntent, tab, activePhase, planConfig, sessions } = useApp();
+  // The active plan's workouts, by role. Everything else stays reachable below.
+  const roles = [
+    { key: planConfig.fullSession, role: "Gym", mode: "full" as SessionMode },
+    ...(planConfig.shortSession ? [{ key: planConfig.shortSession, role: "Short", mode: "short" as SessionMode }] : []),
+    ...(planConfig.homeSession ? [{ key: planConfig.homeSession, role: "Home", mode: "home" as SessionMode }] : []),
+  ];
+  const inPlan = new Set(roles.map((r) => r.key));
   const [screen, setScreen] = useState<Screen>({ name: "home" });
   const [section, setSection] = useState<"start" | "history">("start");
   const [showEarlier, setShowEarlier] = useState(false);
@@ -41,7 +49,7 @@ export default function TrainView() {
       const intent = consumeTrainIntent();
       if (!intent) return;
       if (intent.type === "session")
-        setScreen({ name: "session", key: intent.sessionKey as SessionKey, date: intent.date });
+        setScreen({ name: "session", key: intent.sessionKey as SessionKey, date: intent.date, mode: intent.mode });
       else if (intent.type === "run") setScreen({ name: "run", date: intent.date });
       else setScreen({ name: "xtrain", date: intent.date });
     }
@@ -52,6 +60,7 @@ export default function TrainView() {
       <SessionLogger
         sessionKey={screen.key}
         initialDate={screen.date}
+        mode={screen.mode}
         onClose={() => setScreen({ name: "home" })}
       />
     );
@@ -63,6 +72,7 @@ export default function TrainView() {
     return <ProgressionReview onClose={() => setScreen({ name: "home" })} />;
   if (screen.name === "program-review")
     return <ProgramReview onClose={() => setScreen({ name: "home" })} />;
+  if (screen.name === "plans") return <PlansView onClose={() => setScreen({ name: "home" })} />;
   if (screen.name === "program")
     return (
       <ProgramView
@@ -100,19 +110,19 @@ export default function TrainView() {
         <div>
           <SectionLabel>Strength sessions</SectionLabel>
           <div className="grid grid-cols-2 gap-2 mb-4">
-            {ACTIVE_SESSIONS.map((key) => {
-              const s = SESSIONS[key];
+            {roles.map(({ key, role, mode }) => {
+              const sess = sessions[key];
               return (
                 <Card
                   key={key}
-                  onClick={() => setScreen({ name: "session", key })}
+                  onClick={() => setScreen({ name: "session", key, mode })}
                   className="p-3.5"
                 >
-                  <div className="display text-[13px] tracking-[0.06em] text-accent">{key}</div>
+                  <div className="display text-[13px] tracking-[0.06em] text-accent">{role} · {key}</div>
                   <div className="text-sm font-semibold text-ink mt-1 leading-tight">
-                    {s.label}
+                    {sess.label}
                   </div>
-                  <div className="text-[11px] text-muted mt-0.5 leading-tight">{s.subtitle}</div>
+                  <div className="text-[11px] text-muted mt-0.5 leading-tight">{sess.subtitle}</div>
                 </Card>
               );
             })}
@@ -128,8 +138,8 @@ export default function TrainView() {
           </button>
           {showEarlier && (
             <div className="grid grid-cols-2 gap-2 mb-4">
-              {SESSION_ORDER.filter((k) => !ACTIVE_SESSIONS.includes(k)).map((key) => {
-                const s = SESSIONS[key];
+              {SESSION_ORDER.filter((k) => !inPlan.has(k)).map((key) => {
+                const s = sessions[key];
                 return (
                   <Card
                     key={key}
@@ -188,6 +198,18 @@ export default function TrainView() {
                 </div>
                 <div className="text-[11px] text-muted mt-0.5">
                   Coach reads your whole program vs. your goals — what to add, swap, or drop
+                </div>
+              </div>
+              <span className="text-accent text-lg">→</span>
+            </div>
+          </Card>
+
+          <Card onClick={() => setScreen({ name: "plans" })} className="p-3.5 mb-2 border-accent/40">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="display text-[13px] tracking-[0.06em] text-accent">Plans</div>
+                <div className="text-[11px] text-muted mt-0.5">
+                  Edit, duplicate, or switch plans: schedule, exercises, sets, weights, rests, progression
                 </div>
               </div>
               <span className="text-accent text-lg">→</span>
