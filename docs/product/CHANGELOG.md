@@ -23,11 +23,10 @@ Two fixes found while checking the live app:
 - **Deployed (hrl-9ppigp8a9):** on trial-range lifts, a load from before this
   plan (leg press 12×210 in September) showed as a one-tap Copy; it's now
   reference only.
-- **Committed, NOT deployed (79846ab, needs a go):** stating "total" on barbell
-  lifts stopped bench/RDL comparing with their history (old logs never recorded
-  a basis). Fix: only per hand splits comparisons. Until deployed, cross-plan
-  bests for bench/RDL aren't compared; nothing is stored wrong — the comparison
-  happens at read time, so deploying fixes it retroactively.
+- **Deployed (79846ab, hrl-mlutabji0):** stating "total" on barbell lifts had
+  stopped bench/RDL comparing with their history (old logs never recorded a
+  basis). Only per hand splits comparisons now. Verified live: bench shows
+  "Best on this setup: 75 lb" and September's sets as reference; RDL shows 145.
 
 ### The program (as data in the plan, seeded from `program.ts`)
 - **A:** leg press 2×8–10 @155–175 · barbell bench 2×6–8 @65–70 total · barbell
@@ -72,7 +71,6 @@ Two fixes found while checking the live app:
 - Dry run of the plan that activation will create matches the prescription.
 
 ### Open
-- Deploy 79846ab (bests comparison fix).
 - Three references aren't in Volt's logs: the leg press "recently logged 175",
   the calf raise "previously 120", the hip thrust "60 in October" (those were
   likely watch-only sessions). The notes carry them; name the machine the first
