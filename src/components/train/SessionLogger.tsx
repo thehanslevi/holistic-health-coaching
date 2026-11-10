@@ -300,6 +300,9 @@ export default function SessionLogger({
     return last;
   }, [session.exercises]);
   const hasNonEssential = lastEssentialIdx >= 0 && lastEssentialIdx < session.exercises.length - 1;
+  // Sessions that program their own warm-up and PT (the restart) don't need the
+  // older bike-minutes field or the separate PT checklist in the intro.
+  const builtInWarmup = session.exercises.some((e) => /_warmup$/.test(e.id));
   // Untiered sessions (C1/G1) default every lift to Tier A — no tier language to
   // show. Only surface tiers when the session actually distinguishes them.
   const tiered = useMemo(() => session.exercises.some((e) => tierOf(e) !== "A"), [session.exercises]);
@@ -438,7 +441,17 @@ export default function SessionLogger({
           if (entry.reps || entry.weight || entry.duration) next[key] = entry;
         }
       }
-      return { ...l, sets: next };
+      // Record a version for every drill that offers one, defaulting to the
+      // first, so the log always says which was done (she can switch it).
+      const variants = { ...(l.variants ?? {}) };
+      for (const ex of session.exercises) {
+        if (ex.variants?.length && !variants[ex.id]) variants[ex.id] = ex.variants[0].key;
+      }
+      return {
+        ...l,
+        sets: next,
+        ...(Object.keys(variants).length ? { variants } : {}),
+      };
     });
     startedAtRef.current = Date.now();
     setStage({ name: "exercise", idx: 0 });
@@ -480,7 +493,16 @@ export default function SessionLogger({
       if (doneSets[key] && (entry.reps || entry.weight || entry.duration || entry.assistWeight))
         performedSets[key] = entry;
     }
-    const payload: SessionLogData = { ...log, sets: performedSets };
+    // A version choice only means something for a drill she actually did.
+    const doneIds = new Set(Object.keys(performedSets).map((k) => k.replace(/_s\d+$/, "")));
+    const variants = Object.fromEntries(
+      Object.entries(log.variants ?? {}).filter(([id]) => doneIds.has(id)),
+    );
+    const payload: SessionLogData = {
+      ...log,
+      sets: performedSets,
+      variants: Object.keys(variants).length ? variants : undefined,
+    };
     try {
       const row = await api<LogRow>("/api/logs", {
         method: "POST",
@@ -595,16 +617,18 @@ export default function SessionLogger({
               className={`${inputClass} stat-num !text-[22px] text-center`}
             />
           </Field>
-          <Field label="Bike warm-up (min)">
-            <input
-              type="number"
-              inputMode="numeric"
-              min={0}
-              value={log.bikeMin}
-              onChange={(e) => setField("bikeMin", +e.target.value)}
-              className={`${inputClass} stat-num !text-[22px] text-center`}
-            />
-          </Field>
+          {!builtInWarmup && (
+            <Field label="Bike warm-up (min)">
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                value={log.bikeMin}
+                onChange={(e) => setField("bikeMin", +e.target.value)}
+                className={`${inputClass} stat-num !text-[22px] text-center`}
+              />
+            </Field>
+          )}
         </div>
 
         {/* Asked before the work, while the answer is still known. Optional —
@@ -636,6 +660,7 @@ export default function SessionLogger({
 
         </div>
 
+        {!builtInWarmup && (
         <div className="mt-5 border border-line p-3.5">
           <div className="flex items-center justify-between">
             <SectionLabel>PT compliance</SectionLabel>
@@ -683,6 +708,7 @@ export default function SessionLogger({
             </div>
           )}
         </div>
+        )}
 
         <Button size="lg" className="mt-6" onClick={begin}>
           Begin →
@@ -716,6 +742,9 @@ export default function SessionLogger({
           .join(" · ")
       : null;
     const allTimeMax = weighted ? exerciseMax(logs, ex.id) : 0;
+    const activeVariant = ex.variants?.length
+      ? (ex.variants.find((v) => v.key === log.variants?.[ex.id]) ?? ex.variants[0])
+      : null;
 
     // Voice logging fills the first not-yet-completed set of this exercise.
     voiceFillRef.current = (text: string) => {
@@ -788,10 +817,37 @@ export default function SessionLogger({
         </h2>
         <div className="flex items-center gap-3 mt-2.5 flex-wrap">
           <span className="label !text-muted">
-            {ex.sets} × {ex.reps.toUpperCase()}
+            {activeVariant ? activeVariant.reps.toUpperCase() : `${ex.sets} × ${ex.reps.toUpperCase()}`}
           </span>
           <TargetEditor ex={ex} />
         </div>
+        {ex.variants && ex.variants.length > 1 && (
+          <div className="mt-3">
+            <div className="label !text-[9px] mb-1.5">Which version did you do?</div>
+            <div className="flex gap-1.5 flex-wrap">
+              {ex.variants.map((v) => {
+                const on = activeVariant?.key === v.key;
+                return (
+                  <button
+                    key={v.key}
+                    onClick={() =>
+                      setLog((l) => ({ ...l, variants: { ...(l.variants ?? {}), [ex.id]: v.key } }))
+                    }
+                    aria-pressed={on}
+                    className={`display text-[11px] tracking-[0.06em] border px-2.5 py-1.5 cursor-pointer transition-colors ${
+                      on ? "border-accent bg-accent text-accent-ink" : "border-line-strong text-muted hover:text-accent"
+                    }`}
+                  >
+                    {v.name}
+                  </button>
+                );
+              })}
+            </div>
+            {activeVariant?.note && (
+              <div className="text-[12px] text-muted mt-1.5 leading-snug">{activeVariant.note}</div>
+            )}
+          </div>
+        )}
         {lastLine && (
           <div className="mt-3 border border-line-strong inline-flex items-center gap-2 px-2.5 py-1.5">
             <span className="label !text-[9px]">Last</span>

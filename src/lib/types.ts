@@ -1,3 +1,5 @@
+import type { StairsResponse } from "@/lib/program";
+
 // ─── Log payloads (shapes preserved from v1 localStorage data) ────────────────
 
 export type SetEntry = {
@@ -13,7 +15,7 @@ export type SetEntry = {
 };
 
 /**
- * What was in the tank before training. On semaglutide hunger isn't a reliable
+ * What was in the tank before training. Hunger isn't always a reliable
  * signal, so whether she actually ate has to be recorded rather than inferred.
  * Deliberately coarse — this is fuel context for coaching, not food logging.
  */
@@ -51,6 +53,15 @@ export type SessionLogData = {
   lastSetRIR?: number | null;
   /** What she ate before this session. */
   preFuel?: PreFuel;
+  /**
+   * How the left knee felt on ordinary stairs the MORNING AFTER this session.
+   * Asked on Today the next day; it, not the weights, decides whether the
+   * restart progression moves. null/absent = not answered yet.
+   */
+  stairsNextAm?: StairsResponse | null;
+  /** Which version of a drill she actually did, keyed by exercise id
+   *  (e.g. { r1_tke: "quad_set" }). Only for exercises that offer variants. */
+  variants?: Record<string, string>;
 };
 
 export type RunLogData = {

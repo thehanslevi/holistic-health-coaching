@@ -5,6 +5,7 @@ import {
   PHASE,
   PHASE_DATES,
   SESSIONS,
+  ACTIVE_SESSIONS,
   SESSION_ORDER,
   type SessionKey,
 } from "@/lib/program";
@@ -32,6 +33,7 @@ export default function TrainView() {
   const { trainIntent, consumeTrainIntent, tab, activePhase } = useApp();
   const [screen, setScreen] = useState<Screen>({ name: "home" });
   const [section, setSection] = useState<"start" | "history">("start");
+  const [showEarlier, setShowEarlier] = useState(false);
 
   // Quick actions from Today / Calendar land here with an intent
   useEffect(() => {
@@ -98,7 +100,7 @@ export default function TrainView() {
         <div>
           <SectionLabel>Strength sessions</SectionLabel>
           <div className="grid grid-cols-2 gap-2 mb-4">
-            {SESSION_ORDER.map((key) => {
+            {ACTIVE_SESSIONS.map((key) => {
               const s = SESSIONS[key];
               return (
                 <Card
@@ -115,6 +117,34 @@ export default function TrainView() {
               );
             })}
           </div>
+
+          {/* Earlier phases' sessions stay reachable (and their logs keep their
+              names), but they aren't the current program. */}
+          <button
+            onClick={() => setShowEarlier((v) => !v)}
+            className="label !text-faint hover:!text-muted cursor-pointer mb-2"
+          >
+            {showEarlier ? "− Earlier sessions" : "+ Earlier sessions"}
+          </button>
+          {showEarlier && (
+            <div className="grid grid-cols-2 gap-2 mb-4">
+              {SESSION_ORDER.filter((k) => !ACTIVE_SESSIONS.includes(k)).map((key) => {
+                const s = SESSIONS[key];
+                return (
+                  <Card
+                    key={key}
+                    onClick={() => setScreen({ name: "session", key })}
+                    className="p-3 opacity-70"
+                  >
+                    <div className="display text-[12px] tracking-[0.06em] text-muted">{key}</div>
+                    <div className="text-[13px] font-semibold text-ink mt-0.5 leading-tight">
+                      {s.label}
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
 
           <SectionLabel>Endurance & recovery</SectionLabel>
           <div className="grid grid-cols-2 gap-2 mb-4">

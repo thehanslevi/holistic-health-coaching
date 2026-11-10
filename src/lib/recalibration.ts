@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { freshness, localTodayISO } from "@/lib/freshness";
-import { SESSION_ORDER } from "@/lib/program";
+import { ACTIVE_SESSIONS, PROGRESSION_MODE } from "@/lib/program";
 import { getResolvedProgram } from "@/lib/program-server";
 import { isSessionLog, type LogRow, type ProfileEntry } from "@/lib/types";
 
@@ -79,6 +79,10 @@ export async function computeDrift(
   db: SupabaseClient,
   skipIds: Set<string>,
 ): Promise<DriftItem[]> {
+  // Ladder phase: targets are deliberately held while the ladder runs, so a
+  // logged weight inside the range must not read as "drift" to correct.
+  if (PROGRESSION_MODE === "ladder") return [];
+
   const since = new Date();
   since.setDate(since.getDate() - DRIFT_LOOKBACK_DAYS);
 
@@ -95,8 +99,11 @@ export async function computeDrift(
   const logs = (logsRes.data ?? []) as LogRow[];
 
   const out: DriftItem[] = [];
-  for (const sk of SESSION_ORDER) {
+  const seenIds = new Set<string>();
+  for (const sk of ACTIVE_SESSIONS) {
     for (const ex of program[sk].exercises) {
+      if (seenIds.has(ex.id)) continue;
+      seenIds.add(ex.id);
       if (ex.weighted === false || ex.loadType === "assistance") continue;
       if (skipIds.has(ex.id)) continue;
       const targetLoad = leadingNumber(ex.target);

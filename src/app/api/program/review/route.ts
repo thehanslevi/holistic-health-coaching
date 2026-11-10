@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkAuth, errorResponse } from "@/lib/auth";
 import { buildCoachAnalysis } from "@/lib/coach-analysis";
 import { decisionsBlock, fetchOpenDecisions } from "@/lib/coach-context";
-import { SESSIONS, SESSION_ORDER } from "@/lib/program";
+import { ACTIVE_SESSIONS, SESSIONS } from "@/lib/program";
 import { supabase } from "@/lib/supabase";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
 import { isSessionLog, type HealthRow, type LogRow, type ProgramOverride } from "@/lib/types";
@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
 
     // The full current program — every circuit and exercise, override-aware.
     const program: string[] = [];
-    for (const sk of SESSION_ORDER) {
+    for (const sk of ACTIVE_SESSIONS) {
       const s = SESSIONS[sk];
       program.push(`\n${s.label} (${sk}) — ${s.subtitle}:`);
       for (const ex of s.exercises) {

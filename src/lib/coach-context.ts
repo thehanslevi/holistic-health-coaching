@@ -3,15 +3,19 @@ import { buildCoachAnalysis } from "@/lib/coach-analysis";
 import { cycleContextLine, deriveCycleState, type CycleDay } from "@/lib/cycle";
 import { freshness } from "@/lib/freshness";
 import { formatLogAsText } from "@/lib/format";
-import { daysAgoISO, mondayOf, todayISO } from "@/lib/day";
+import { daysAgoISO, formatAthleteTime, mondayOf, todayISO } from "@/lib/day";
 import {
   PHASE,
+  PHASE_MODEL_SUMMARY,
+  PROGRESSION_SESSIONS,
   SESSION_SEQUENCE,
   nextStrengthSession,
   runTraffic,
   type SessionKey,
   type Tier,
 } from "@/lib/program";
+import { computeCycle } from "@/lib/analytics";
+import { restartStatus, restartStatusText } from "@/lib/restart";
 
 const tierWord = (t?: Tier): string =>
   t === "B" ? "Useful" : t === "C" ? "Optional" : "Essential";
@@ -93,7 +97,7 @@ export async function buildCoachCore(): Promise<string> {
   const monday = mondayOf();
   const today = todayISO();
 
-  const [weekRes, checkinRes, healthRes, hrvRes, recoveryRes, cycleRes, profileRes, decisions, lastRunRes, recentRes, ovrRes, phaseRes] =
+  const [weekRes, checkinRes, healthRes, hrvRes, recoveryRes, cycleRes, profileRes, decisions, lastRunRes, recentRes, ovrRes, phaseRes, progRes, changesRes] =
     await Promise.all([
       db.from("hrl_logs").select("logged_at, kind, session_key").gte("logged_at", monday),
       db.from("hrl_checkins").select("*").order("date", { ascending: false }).limit(1),
@@ -119,12 +123,24 @@ export async function buildCoachCore(): Promise<string> {
         .limit(1),
       db
         .from("hrl_logs")
-        .select("logged_at, kind, session_key, data")
+        .select("id, logged_at, kind, session_key, data, created_at")
         .gte("logged_at", daysAgoISO(21))
         .order("logged_at", { ascending: false })
         .limit(50),
       db.from("hrl_program_overrides").select("exercise_id, target, note"),
-      db.from("hrl_phases").select("program_snapshot").eq("status", "active").limit(1),
+      db.from("hrl_phases").select("program_snapshot, started_on").eq("status", "active").limit(1),
+      // Every progression session ever logged (small) — the restart ladder counts
+      // from the phase start, which can be further back than the 21-day window.
+      db
+        .from("hrl_logs")
+        .select("id, logged_at, kind, session_key, data, created_at")
+        .eq("kind", "session")
+        .in("session_key", PROGRESSION_SESSIONS)
+        .order("logged_at", { ascending: true }),
+      db
+        .from("hrl_program_changes")
+        .select("created_at, reverted_at")
+        .in("session_key", PROGRESSION_SESSIONS),
     ]);
 
   const week = (weekRes.data ?? []) as { logged_at: string; kind: string; session_key: string | null }[];
@@ -289,6 +305,37 @@ export async function buildCoachCore(): Promise<string> {
       "",
       `NEXT STRENGTH SESSION IN THE ROTATION: ${nextKey} — ${nextSession.label} (${nextSession.subtitle}). These are THIS session's prescribed loads — the authoritative plan for it:\n${list}\nWhen you name a weight or rep count for this session, take it from HERE. NEVER carry a load or rep count from a different session or rep range into it — each lift is session-specific (the L1 RDL is a ~strength load for 5–7 reps; the L2 RDL is a ~hypertrophy load for 10–12 reps — different lifts at different weights, do not conflate). Tier A is the essential core; B is useful; C is optional. The tiers exist so SHE can decide what to cut on a bad day — they are not a cue for you. Do not tell her to skip, trim, or reorder exercises "if you run out of time": you do not know her schedule, and this session fits comfortably in a normal gym visit. Only suggest trimming to Tier A when her own readiness check-in is Low, and say it's because of readiness, not time.`,
     );
+  }
+
+  // Spacing: the minimum gap between strength sessions is a hard rule in this
+  // phase, so the coach gets the actual earliest start, not a weekday guess.
+  const spacing = computeCycle(recent as unknown as LogRow[]);
+  if (spacing.lastStrength && spacing.nextStrengthAt) {
+    lines.push(
+      "",
+      `STRENGTH SPACING: last strength session ${spacing.lastStrength} on ${spacing.lastStrengthDate}${
+        spacing.lastStrengthAt ? ` (started ~${formatAthleteTime(spacing.lastStrengthAt)})` : ""
+      }. The next one should start no earlier than ${formatAthleteTime(spacing.nextStrengthAt)} — ${
+        spacing.strengthSpacingOk ? "that window is open now." : "NOT YET: don't recommend a strength session before then."
+      }`,
+    );
+  }
+
+  // The restart ladder: where she is, what's earned, what isn't. Facts + the rule.
+  const phaseRow = phaseRes.data?.[0] as { started_on?: string } | undefined;
+  const changes = (changesRes.data ?? []) as { created_at: string; reverted_at: string | null }[];
+  const lastDoseChange =
+    changes
+      .map((c) => c.reverted_at ?? c.created_at)
+      .sort()
+      .pop() ?? null;
+  const r1 = resolved[SESSION_SEQUENCE[0]];
+  if (r1 && PROGRESSION_SESSIONS.includes(SESSION_SEQUENCE[0])) {
+    const st = restartStatus((progRes.data ?? []) as unknown as LogRow[], r1, {
+      since: phaseRow?.started_on ?? null,
+      lastDoseChange,
+    });
+    lines.push("", `PHASE MODEL: ${PHASE_MODEL_SUMMARY}`, restartStatusText(st));
   }
 
   const profile = profileBlock((profileRes.data ?? []) as ProfileEntry[]);

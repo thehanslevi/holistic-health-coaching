@@ -61,3 +61,15 @@ export function daysAgoISO(n: number, from: string = todayISO()): string {
 export function daysAfterISO(n: number, from: string = todayISO()): string {
   return daysAgoISO(-n, from);
 }
+
+/** "Wed Nov 11, 6:55 PM" for an instant, in the athlete's timezone. */
+export function formatAthleteTime(iso: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: TZ,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(iso));
+}

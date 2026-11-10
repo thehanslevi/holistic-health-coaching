@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decisionsBlock, fetchOpenDecisions } from "@/lib/coach-context";
-import { SESSIONS, SESSION_ORDER } from "@/lib/program";
+import { ACTIVE_SESSIONS, PROGRESSION_MODE, SESSIONS } from "@/lib/program";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
 import { isSessionLog, type LogRow, type ProgramOverride, type ProgramProposal } from "@/lib/types";
 
@@ -18,6 +18,10 @@ const LOOKBACK_DAYS = 56; // ~8 weeks — enough that a once-weekly lift accrues
 const MIN_SESSIONS = 3; // never judge a lift on fewer than this
 
 export async function computeProposals(db: SupabaseClient): Promise<ProgramProposal[]> {
+  // In a ladder phase (the strength restart) progress comes only from the ladder,
+  // offered by the coach one confirmed step at a time. An automatic "she's hit the
+  // top of the range, add 5 lb" here would skip it.
+  if (PROGRESSION_MODE === "ladder") return [];
   const since = new Date();
   since.setDate(since.getDate() - LOOKBACK_DAYS);
 
@@ -38,9 +42,11 @@ export async function computeProposals(db: SupabaseClient): Promise<ProgramPropo
   // Per-exercise performance picture: top set (weight × reps) per session, so the
   // model can reason about double progression (top of the rep range → bump).
   const lines: string[] = [];
-  for (const sk of SESSION_ORDER) {
+  const seenIds = new Set<string>();
+  for (const sk of ACTIVE_SESSIONS) {
     for (const ex of SESSIONS[sk].exercises) {
-      if (ex.weighted === false) continue;
+      if (ex.weighted === false || seenIds.has(ex.id)) continue;
+      seenIds.add(ex.id);
       const perSession: { date: string; weight: number; reps: string }[] = [];
       for (const row of logs) {
         if (!isSessionLog(row)) continue;

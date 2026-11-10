@@ -40,9 +40,15 @@ export function loggedExercises(
     }
   }
   const out: { id: string; name: string }[] = [];
+  // An exercise id can live in more than one session (the restart reuses the row
+  // and leg-curl ids so their history stays attached) — list each lift once.
+  const listed = new Set<string>();
   for (const sk of SESSION_ORDER) {
     for (const ex of sessions[sk].exercises) {
-      if (seen.has(ex.id)) out.push({ id: ex.id, name: `${ex.name} (${sk})` });
+      if (seen.has(ex.id) && !listed.has(ex.id)) {
+        listed.add(ex.id);
+        out.push({ id: ex.id, name: `${ex.name} (${sk})` });
+      }
     }
   }
   return out;
@@ -435,9 +441,35 @@ export type TrainingCycle = {
   nextStrength: SessionKey;
   /** Was the most recent strength session a lower day? (Feeds "don't stack lowers".) */
   lastWasLower: boolean;
+  /** Best estimate of when the last strength session STARTED (ISO timestamp). */
+  lastStrengthAt: string | null;
+  /** Earliest the next strength session should start (last start + the minimum
+   *  gap). null when there's no prior session. */
+  nextStrengthAt: string | null;
+  /** Is the minimum gap since the last strength session already satisfied? */
+  strengthSpacingOk: boolean;
 };
 
-const STRENGTH_KEYS = new Set<SessionKey>(["L1", "U1", "L2", "U2", "G1"]);
+const STRENGTH_KEYS = new Set<SessionKey>(["R1", "H1", "L1", "U1", "L2", "U2", "G1"]);
+
+/**
+ * When a strength session started. The saved row's created_at is roughly when
+ * she finished, so back off the logged duration. If it was saved well after the
+ * day it's filed under (logged later), the clock time means nothing — fall back
+ * to the evening of the filed date. Assuming a LATE start errs toward more rest,
+ * never less. The window check is timezone-tolerant on purpose: this runs on her
+ * phone (Eastern) and on the server (UTC).
+ */
+function sessionStart(row: LogRow): Date {
+  const created = new Date(row.created_at);
+  const filedStart = new Date(`${row.logged_at}T00:00:00`).getTime();
+  const t = created.getTime();
+  if (t >= filedStart - 6 * 3_600_000 && t <= filedStart + 32 * 3_600_000) {
+    const mins = Number((row.data as { durationMin?: number }).durationMin) || 45;
+    return new Date(t - mins * 60_000);
+  }
+  return new Date(`${row.logged_at}T20:00:00`);
+}
 const LOWER_KEYS = new Set<SessionKey>(["L1", "L2"]);
 const AEROBIC_RE = /zone\s*2|bike|swim|walk|dance|row|ellip|jog|cardio|cycl/i;
 
@@ -482,14 +514,19 @@ export function computeCycle(logs: LogRow[], now: Date = new Date()): TrainingCy
     (a, b) =>
       b.logged_at.localeCompare(a.logged_at) || b.created_at.localeCompare(a.created_at),
   );
+  let lastStrengthAt: Date | null = null;
   for (const row of sorted) {
     if (isSessionLog(row) && STRENGTH_KEYS.has(row.data.sessionKey as SessionKey)) {
       lastStrength = row.data.sessionKey as SessionKey;
       lastStrengthDate = row.logged_at;
+      lastStrengthAt = sessionStart(row);
       break;
     }
   }
   const rotationLast = lastStrength && SESSION_SEQUENCE.includes(lastStrength) ? lastStrength : null;
+  const nextStrengthAt = lastStrengthAt
+    ? new Date(lastStrengthAt.getTime() + ROLLING_TARGETS.minHoursBetweenStrength * 3_600_000)
+    : null;
 
   return {
     windowDays: win,
@@ -506,7 +543,20 @@ export function computeCycle(logs: LogRow[], now: Date = new Date()): TrainingCy
     lastStrengthDate,
     nextStrength: nextStrengthSession(rotationLast),
     lastWasLower: !!lastStrength && LOWER_KEYS.has(lastStrength),
+    lastStrengthAt: lastStrengthAt ? lastStrengthAt.toISOString() : null,
+    nextStrengthAt: nextStrengthAt ? nextStrengthAt.toISOString() : null,
+    strengthSpacingOk: !nextStrengthAt || now.getTime() >= nextStrengthAt.getTime(),
   };
+}
+
+/** "Wed at 6:40 PM" — when the next strength session opens, in local time.
+ *  Exact to the minute: rounding down would hand back hours of the 48. */
+export function formatOpensAt(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  const sameDay = isoLocal(d) === isoLocal(now);
+  const day = sameDay ? "today" : d.toLocaleDateString("en-US", { weekday: "short" });
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return `${day} at ${time}`;
 }
 
 // ─── Calendar-week views (for the week pager + history overlay) ────────────────
@@ -643,10 +693,10 @@ export function activeDaysInWindow(logs: LogRow[], days: number, now: Date = new
 // or restriction framing. Returns null when the week is already well-shaped.
 export type NextMove = { tag: string; text: string } | null;
 
-export function nextMove(c: TrainingCycle): NextMove {
-  // Aerobic base + run durability are the stalled goals — a missing run is the
-  // biggest lever, so it leads.
-  if (c.runsDone === 0) {
+export function nextMove(c: TrainingCycle, now: Date = new Date()): NextMove {
+  // Only nudge a run when the phase actually programs one. In the strength
+  // restart runs are paused, so the app must not suggest one.
+  if (c.runTarget > 0 && c.runsDone === 0) {
     return {
       tag: "run",
       text: "No run yet this week. An easy 2 is the one thing that grows your aerobic base and run durability.",
@@ -654,9 +704,19 @@ export function nextMove(c: TrainingCycle): NextMove {
   }
   if (c.strengthDone < c.strengthTarget) {
     const gap = c.strengthTarget - c.strengthDone;
+    if (!c.strengthSpacingOk && c.nextStrengthAt) {
+      return {
+        tag: "lift",
+        text: `${gap} more strength session${gap === 1 ? "" : "s"} this week. The next one opens ${formatOpensAt(c.nextStrengthAt, now)}, 48 hours after the last.`,
+      };
+    }
+    const where =
+      c.nextStrength === "R1"
+        ? "the R1 restart workout at the gym, or the H1 home round if you can't get there"
+        : `${c.nextStrength} is next in the rotation`;
     return {
       tag: "lift",
-      text: `${gap} more strength session${gap === 1 ? "" : "s"} rounds out your week — ${c.nextStrength} is next in the rotation.`,
+      text: `${gap} more strength session${gap === 1 ? "" : "s"} rounds out your week — ${where}.`,
     };
   }
   if (c.aerobicDone < c.zone2Min) {

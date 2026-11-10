@@ -10,7 +10,8 @@ import {
   weekDayHits,
   type PendingRun,
 } from "@/lib/analytics";
-import { runTraffic, todayISO } from "@/lib/program";
+import { STAIRS_OPTIONS, runTraffic, todayISO, type StairsResponse } from "@/lib/program";
+import { pendingStairChecks, type PendingStairs } from "@/lib/restart";
 import { isRunLog, type Checkin, type HealthRow, type Readiness } from "@/lib/types";
 import { cycleChip, cyclePractical, type CycleState } from "@/lib/cycle";
 import { freshness } from "@/lib/freshness";
@@ -136,6 +137,62 @@ function PendingRunCard({ run }: { run: PendingRun }) {
         >
           {saving ? "…" : "Save"}
         </Button>
+      </div>
+    </div>
+  );
+}
+
+// The restart's one gate: how the left knee handled ordinary stairs the morning
+// after a gym session. One tap; the answer, not the weights, decides whether the
+// coach offers the next step.
+function StairsCheckCard({ item }: { item: PendingStairs }) {
+  const { refreshLogs } = useApp();
+  const [saving, setSaving] = useState<StairsResponse | null>(null);
+
+  const answer = async (v: StairsResponse) => {
+    setSaving(v);
+    try {
+      await apiRaw(`/api/logs/${item.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ data: { stairsNextAm: v } }),
+      });
+      await refreshLogs();
+    } catch {
+      setSaving(null);
+    }
+  };
+
+  const yesterday = (() => {
+    const d = new Date(`${todayISO()}T12:00:00`);
+    d.setDate(d.getDate() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  })();
+  const when =
+    item.date === yesterday
+      ? "this morning, after yesterday's gym session"
+      : `the morning after your ${shortDate(item.date)} gym session`;
+
+  return (
+    <div className="border border-hold/50 bg-hold/5 p-3.5 mt-4">
+      <div className="label !text-hold mb-1">Morning check · stairs</div>
+      <div className="text-[13px] text-ink mb-3">
+        How did your left knee feel on ordinary stairs {when}?
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        {STAIRS_OPTIONS.map((o) => (
+          <button
+            key={o.value}
+            onClick={() => answer(o.value)}
+            disabled={saving !== null}
+            className={`display text-[12px] tracking-[0.06em] border px-2 py-2.5 cursor-pointer transition-colors ${
+              saving === o.value
+                ? "border-accent bg-accent text-accent-ink"
+                : "border-line-strong text-ink hover:border-accent hover:text-accent"
+            } disabled:cursor-default`}
+          >
+            {saving === o.value ? "…" : o.label}
+          </button>
+        ))}
       </div>
     </div>
   );
@@ -271,6 +328,7 @@ export default function TodayView() {
   }, [cycle]);
   const suggestion = useMemo(() => suggestReadiness(health), [health]);
   const pending = useMemo(() => pendingRuns(logs), [logs]);
+  const pendingStairs = useMemo(() => pendingStairChecks(logs, todayISO()), [logs]);
 
   const lightColor = (l: "green" | "yellow" | "red") =>
     l === "green" ? "text-go" : l === "yellow" ? "text-hold" : "text-stop";
@@ -446,6 +504,11 @@ export default function TodayView() {
           ))}
         </div>
       )}
+
+      {/* Next-morning stairs check after a restart gym session */}
+      {pendingStairs.map((item) => (
+        <StairsCheckCard key={item.id} item={item} />
+      ))}
 
       {/* Pending run morning checks */}
       {pending.map((run) => (

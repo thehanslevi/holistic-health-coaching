@@ -8,6 +8,10 @@ import {
   SESSION_SEQUENCE,
   ROLLING_TARGETS,
   ROLLING_RULES,
+  ACTIVE_SESSIONS,
+  PHASE_MODEL_SUMMARY,
+  RESTART_LADDER,
+  RESTART_AFTER_LADDER,
   runTraffic,
   type SessionKey,
   type Tier,
@@ -76,7 +80,7 @@ const queryLogs = betaTool({
       },
       session_key: {
         type: "string",
-        enum: ["L1", "U1", "L2", "U2", "C1", "G1"],
+        enum: ["R1", "H1", "L1", "U1", "L2", "U2", "C1", "G1"],
         description:
           "Only return strength sessions of this type. L1 = Lower Strength, U1 = Upper Strength, L2 = Lower Hypertrophy, U2 = Upper Hypertrophy, C1 = Core + Stability, G1 = optional Glute Focus.",
       },
@@ -293,7 +297,7 @@ const getProgram = betaTool({
     properties: {
       session_key: {
         type: "string",
-        enum: ["L1", "U1", "L2", "U2", "C1", "G1"],
+        enum: ["R1", "H1", "L1", "U1", "L2", "U2", "C1", "G1"],
         description:
           "Which session to detail. Omit to get the weekly schedule and a compact index of every exercise id.",
       },
@@ -310,12 +314,13 @@ const getProgram = betaTool({
       const model = [
         `ROLLING MODEL (no fixed weekdays — recommend the next session from the rotation + how she's recovering)`,
         ``,
-        `Strength rotation: ${SESSION_SEQUENCE.join(" → ")} (alternates lower/upper). G1 is the optional 4th (glute/accessory). C1 is core, paired with an easy aerobic day.`,
+        `Current phase: ${PHASE_MODEL_SUMMARY}`,
+        `Strength rotation: ${SESSION_SEQUENCE.join(" → ")}. Current sessions: ${ACTIVE_SESSIONS.join(", ")}. Earlier-phase sessions (${SESSION_ORDER.filter((k) => !ACTIVE_SESSIONS.includes(k)).join(", ")}) are kept for history only — don't prescribe them unless she asks to go back to that program.`,
         ``,
         `Weekly targets — these are RATES PER WEEK, not a count for any fixed window. Scale them yourself to whatever span you're judging:`,
-        `  • ${t.strength} strength sessions/week (the rotation, plus G1 as the 4th when recovery allows)`,
+        `  • ${t.strength} strength sessions/week, at least ${t.minHoursBetweenStrength} hours apart`,
         `  • ${t.zone2Min}–${t.zone2Max} easy aerobic (Zone 2) sessions/week`,
-        `  • ${t.run} run progression/week`,
+        `  • ${t.run} run progression/week${t.run === 0 ? " (runs are paused in this phase)" : ""}`,
         `  • ${t.recovery} complete recovery day/week — one, not two; more than one full rest day reads as under-training, not extra recovery. PT/joint-prep throughout`,
         ``,
         `Judging pace: count what she ACTUALLY logged over the span you care about (query_logs) and compare to the weekly rate scaled to that span. Example: ${t.strength}/week is about ${Math.round((t.strength * 10) / 7)} across 10 days, so 6 strength sessions in 10 days is on pace — NOT "over." Never read a target as a raw count against a mismatched window.`,
@@ -323,6 +328,11 @@ const getProgram = betaTool({
         ``,
         `Sequencing rules:`,
         ...ROLLING_RULES.map((r) => `  • ${r}`),
+        ``,
+        `Restart progression ladder (offer ONE step at a time, only once earned, and apply it only after she says yes — the stairs answer the morning after each R1 session is what earns it; the live status is in your RIGHT NOW context):`,
+        ...RESTART_LADDER.map((st) => `  • after ${st.after} well-tolerated gym sessions: ${st.offer}`),
+        `  • then: ${RESTART_AFTER_LADDER}`,
+        `  • stairs "shakier" the next morning → return to the last dose she tolerated (undo the most recent step).`,
       ].join("\n");
       const index = catalogOf(program)
         .map((e) => `  ${e.id} — ${e.name} (${e.sessionKey})`)
@@ -382,7 +392,7 @@ const editProgram = betaTool({
       },
       session_key: {
         type: "string",
-        enum: ["L1", "U1", "L2", "U2", "C1", "G1"],
+        enum: ["R1", "H1", "L1", "U1", "L2", "U2", "C1", "G1"],
         description: "Which session to edit.",
       },
       exercise_id: {

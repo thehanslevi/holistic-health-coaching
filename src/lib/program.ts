@@ -4,8 +4,8 @@
 
 import type { Light } from "@/components/ui";
 
-export const PHASE = "Phase 4: Hybrid Performance — Aerobic Base, Strength Held";
-export const PHASE_DATES = "July 19, 2026 onward";
+export const PHASE = "Phase 5: Strength Restart — Twice Weekly, Left Quad PT";
+export const PHASE_DATES = "November 9, 2026 onward";
 
 /**
  * Exercise priority within a session (Phase 4 revision, 2026-08-24):
@@ -41,9 +41,25 @@ export type Exercise = {
    * backwards. Defaults to external/bodyweight per `weighted`.
    */
   loadType?: "external" | "assistance" | "bodyweight" | "timed";
+  /**
+   * Interchangeable versions of the same drill (e.g. a standing band TKE, or a
+   * quad set on the floor when standing feels unsteady). The logger asks which
+   * one she did and stores the choice on the log, so the record says what was
+   * actually done rather than assuming the first option.
+   */
+  variants?: ExerciseVariant[];
 };
 
-export type SessionKey = "L1" | "U1" | "L2" | "U2" | "C1" | "G1";
+export type ExerciseVariant = {
+  /** Stable key stored on the log (data.variants[exerciseId]). */
+  key: string;
+  name: string;
+  /** The dose for this version, if it differs from the exercise's own reps. */
+  reps: string;
+  note?: string;
+};
+
+export type SessionKey = "R1" | "H1" | "L1" | "U1" | "L2" | "U2" | "C1" | "G1";
 
 export type Session = {
   label: string;
@@ -103,6 +119,43 @@ export const RUN_DURABILITY = [
 ];
 
 export const SESSIONS: Record<SessionKey, Session> = {
+  // ─── Phase 5: strength restart ──────────────────────────────────────────────
+  // One workout, done on both gym days. The row and leg curl deliberately reuse
+  // their Phase 4 ids (u1_row, l1_leg_curl): same machines, so the logged history
+  // and all-time bests stay attached — a restart at 60 lb must read as a restart
+  // against the 85 lb she has already lifted, not as a brand-new "PR".
+  R1: {
+    label: "Strength Restart",
+    subtitle: "Full body + left quad PT · same workout both gym days",
+    exercises: [
+      { id: "r1_warmup", name: "Warm-Up — Flat Treadmill Walk", sets: 1, reps: "5 min", target: "Easy, flat", tier: "A", rest: "—", weighted: false, timed: true, note: "Easy pace, no incline. Just getting warm and checking how the left knee feels before anything loads it." },
+      {
+        id: "r1_tke", name: "Left Band Terminal Knee Extension", sets: 1, reps: "10 reps, left only", target: "Lightest loop band", tier: "A", rest: "90 sec", weighted: false,
+        note: "Anchor the band at knee height and face the anchor, band behind the left leg just above the knee. Hold the rack for balance, both feet planted. Start with a slight bend, straighten gently, hold 2 sec, return slowly. If standing feels unsteady, do the quad set instead — and log which one you did.",
+        variants: [
+          { key: "band_tke", name: "Standing band TKE", reps: "1 × 10, left only", note: "Slight bend → straighten gently → 2-sec hold → slow return." },
+          { key: "quad_set", name: "Left quad set (towel)", reps: "6 × 5-sec holds", note: "Rolled towel under the left knee; gently press the knee down into it and hold 5 sec." },
+        ],
+      },
+      { id: "r1_db_bench", name: "Dumbbell Bench Press (neutral grip)", sets: 2, reps: "8–10 reps", target: "20–25 lb per hand", tier: "A", rest: "90 sec", note: "Start at 20 per hand. Palms facing each other, and only lower as far as the shoulders are comfortable. End every set with about 3–4 clean reps left." },
+      { id: "u1_row", name: "Seated Machine Row", sets: 2, reps: "8–10 reps", target: "60–70 lbs", tier: "A", rest: "90 sec", note: "Same row machine you logged before. Start at 60 and end every set with about 3–4 clean reps left. If you're on a different machine, pick the weight by how the set feels, not the number on the stack." },
+      { id: "r1_glute_bridge", name: "Floor Glute Bridge", sets: 1, reps: "10 reps", target: "Bodyweight", tier: "A", rest: "90 sec", weighted: false, note: "Feet flat, drive through the heels, squeeze at the top, lower with control." },
+      { id: "l1_leg_curl", name: "Leg Curl (seated or lying)", sets: 1, reps: "10 reps", target: "40–45 lbs", tier: "B", rest: "90 sec", note: "Only if the knee feels comfortable today — skip it otherwise, the session still counts. Same machine as before. Start at 40, take about 2 sec to lower, end with 3–4 clean reps left. On a different machine, go by feel, not the stack number." },
+    ],
+    cooldown: ["Easy walking — 2–3 min"],
+  },
+  // Home fallback: counts toward the two weekly strength sessions, but it never
+  // advances the gym progression (see PROGRESSION_SESSIONS).
+  H1: {
+    label: "Home Fallback",
+    subtitle: "Counts as a strength day · doesn't move the gym progression",
+    exercises: [
+      { id: "h1_wall_pushup", name: "Wall Push-Up", sets: 1, reps: "8 reps", target: "Bodyweight", tier: "A", rest: "—", weighted: false, note: "One round. Body in a straight line, lower with control." },
+      { id: "h1_backpack_row", name: "Supported Backpack Row", sets: 1, reps: "10 each side", target: "~5 lbs", tier: "A", rest: "—", note: "Free hand on a counter or chair for support. Pull the backpack toward the hip, slow on the way down." },
+      { id: "h1_glute_bridge", name: "Floor Glute Bridge", sets: 1, reps: "10 reps", target: "Bodyweight", tier: "A", rest: "—", weighted: false, note: "Drive through the heels, squeeze at the top, lower with control." },
+    ],
+    cooldown: [],
+  },
   L1: {
     label: "Lower Strength",
     subtitle: "Knee + Ankle Priority",
@@ -221,64 +274,141 @@ export const SESSIONS: Record<SessionKey, Session> = {
   },
 };
 
-export const SESSION_ORDER: SessionKey[] = ["L1", "U1", "C1", "L2", "U2", "G1"];
+export const SESSION_ORDER: SessionKey[] = ["R1", "H1", "L1", "U1", "C1", "L2", "U2", "G1"];
+
+/**
+ * The sessions this phase actually trains. Everything else in SESSIONS stays so
+ * earlier logs keep their labels and exercise names, but it isn't offered as
+ * current work — and the progression engines only reason about these.
+ */
+export const ACTIVE_SESSIONS: SessionKey[] = ["R1", "H1"];
+
+/** Sessions whose next morning gets the stairs check (the gym workout). */
+export const STAIRS_CHECK_SESSIONS: SessionKey[] = ["R1"];
+
+/**
+ * Sessions that move the progression. H1 (home fallback) counts toward the
+ * weekly strength total but never advances the gym progression.
+ */
+export const PROGRESSION_SESSIONS: SessionKey[] = ["R1"];
 
 // ─── Rolling training model ──────────────────────────────────────────────────
 //
-// Phase 4 dropped fixed weekday assignment (Mon = Lower, Tue = Upper, …). Nothing
-// is pinned to a day of the week. The next session is chosen from where she is in
-// the sequence and how she's recovering — not from what day it is. A plan isn't
-// "failed" because a session landed on a different weekday than a grid expected.
+// Nothing is pinned to a weekday. In the restart phase there is one gym workout
+// (R1), done twice a week with at least 48 hours between the two. The next one is
+// chosen from when the last one happened and how she's recovering — not from what
+// day it is.
 
-/**
- * The strength rotation. It alternates lower/upper, so "no two demanding lower
- * days back to back" falls out of following the order. C1 (core) pairs with an
- * easy aerobic day; G1 (glute/accessory) is the optional 4th session, taken when
- * recovery is clearly there.
- */
-export const SESSION_SEQUENCE: SessionKey[] = ["L1", "U1", "L2", "U2"];
+/** The strength rotation. Phase 5 is one workout, repeated. */
+export const SESSION_SEQUENCE: SessionKey[] = ["R1"];
 
 /**
  * Training goals as canonical WEEKLY rates — the authoritative unit. Anything
- * that reasons about a different span (a 10-day view, "this fortnight") must
- * SCALE these to that span itself: 4 strength/week is ~6 over 10 days, not 4.
- *
- * The coach is handed these as per-week rates and computes pace from the actual
- * timestamped logs — it is never given a pre-scaled "X over N days" count, so a
- * display bug can't lie to it.
+ * that reasons about a different span must SCALE these to that span itself.
  *
  * `windowDays` is ONLY the dose view's display window, and it is 7 so a count
- * over the window and a weekly rate share a unit — no scaling, no mismatch (3 of
- * 4 strength reads as 3/4). The coach is still never handed a windowed count as a
- * target; it reasons in weekly rates from the logs.
+ * over the window and a weekly rate share a unit — no scaling, no mismatch.
  */
 export const ROLLING_TARGETS = {
-  /** Strength sessions per week: the L1/U1/L2/U2 rotation, G1 as the 4th when recovery allows. */
-  strength: 4,
+  /** Strength sessions per week: R1 at the gym, or H1 at home in its place. */
+  strength: 2,
   /** Easy aerobic (predominantly Zone 2) sessions per week. */
   zone2Min: 2,
   zone2Max: 3,
-  /** Run progressions per week. */
-  run: 1,
-  /** Complete physical recovery days per week — exactly one. More than one full
-   *  rest day reads as under-training, not extra recovery. */
+  /** Run progressions per week. Zero in the restart: runs stay out until ordinary
+   *  stair descent feels steady, and come back through the coach, not a quota. */
+  run: 0,
+  /** Complete physical recovery days per week — exactly one. */
   recovery: 1,
-  /** Display-only: the dose view's rolling window. 7 days so a windowed count and
-   *  a weekly rate share a unit. */
+  /** Display-only: the dose view's rolling window. */
   windowDays: 7,
+  /** Minimum hours between the start of one strength session and the next. */
+  minHoursBetweenStrength: 48,
 } as const;
+
+/** One-paragraph description of this phase's model, for the coach. */
+export const PHASE_MODEL_SUMMARY =
+  "Strength restart: the same R1 workout on both gym days, twice a week, at least 48 hours apart. H1 is the home fallback — it counts toward the two weekly strength sessions but never advances the gym progression. Runs are paused for now (see the sequencing rules).";
 
 /** Sequencing rules the coach applies when recommending the next session. */
 export const ROLLING_RULES: string[] = [
-  "Don't prescribe two demanding lower-body sessions back to back.",
-  "Prefer not to place a run progression immediately after a demanding lower day.",
-  "After two or three hard/moderate days in a row, recommend an easy aerobic/PT day or full recovery.",
-  "Easy swimming, walking, mobility, and PT can go between demanding sessions.",
-  "Most compound working sets end at ~2 RIR — occasionally 1, rarely 0. Isolation/accessory work may approach failure when it fits. Never require failure to progress, and don't default the compounds to 0 RIR.",
-  "The four lifting sessions (L1→U1→L2→U2) are a rotation and a weekly ceiling, not a quota. If only three happen in a week, resume the rotation with the next one — don't cram a fourth into the last day or add load to compensate.",
-  "Prioritize Tier A on limited days; Tier A alone is a complete session. Tier C (optional accessories/mobility) never determines whether the workout counts.",
-  "Saturday defaults to recovery unless she chooses otherwise; on Sunday, resume the next eligible session rather than restarting an arbitrary calendar week.",
+  "Two strength sessions a week: the same R1 workout on both gym days, at least 48 hours apart (start to start). Never schedule a second one sooner.",
+  "H1 (home fallback: 8 wall push-ups, 10 supported backpack rows per side at ~5 lb, 10 bodyweight glute bridges — one round) counts toward the two weekly strength sessions but does NOT advance the gym progression.",
+  "Rest 90 seconds between working sets. Start at the LOW end of every weight range. Every set ends with about 3–4 clean reps left in reserve — no grinding, nothing near failure.",
+  "On a different machine, choose the weight by effort, not by matching the number on the stack.",
+  "Stop any exercise that causes knee pain or makes the leg feel less reliable.",
+  "Running, the stair stepper, and loaded lateral step-downs stay OUT while ordinary stair descent still feels shaky.",
+  "Tier A alone is a complete session. The leg curl is Tier B because it's conditional: only if the knee feels comfortable that day.",
 ];
+
+// ─── Restart progression ladder ──────────────────────────────────────────────
+//
+// What decides the next step is how the left knee handled ordinary stairs the
+// morning after each gym session — not the weights. Each step is offered ONE at a
+// time and only applied once she confirms it. "Shakier" means go back to the last
+// dose she tolerated.
+
+export type StairsResponse = "steadier" | "same" | "shakier" | "no_stairs";
+
+export const STAIRS_OPTIONS: { value: StairsResponse; label: string }[] = [
+  { value: "steadier", label: "Steadier" },
+  { value: "same", label: "Same" },
+  { value: "shakier", label: "Shakier" },
+  { value: "no_stairs", label: "Didn't use stairs" },
+];
+
+/** Only "same" or "steadier" count as a well-tolerated session. "Didn't use
+ *  stairs" is no evidence either way — it neither counts nor resets. */
+export function isTolerated(r: StairsResponse | null | undefined): boolean {
+  return r === "same" || r === "steadier";
+}
+
+export type LadderStep = {
+  key: "sit_to_stand" | "bridge_set2" | "curl_set2";
+  /** Total well-tolerated gym sessions before this step can be offered. */
+  after: number;
+  /** What the coach offers, in plain words. */
+  offer: string;
+  /** Has this step already been applied to the live R1 session? */
+  applied: (r1: Session) => boolean;
+};
+
+const findIn = (r1: Session, re: RegExp) => r1.exercises.find((e) => re.test(e.name) || re.test(e.id));
+
+export const RESTART_LADDER: LadderStep[] = [
+  {
+    key: "sit_to_stand",
+    after: 2,
+    offer:
+      "Add a high-bench sit-to-stand: 1 × 6, bodyweight, both feet, 3 seconds to sit back down — ONLY if ordinary chair rises already feel steady and comfortable. On the day she first tries it, every other lower-body weight and set count stays exactly where it is.",
+    applied: (r1) => !!findIn(r1, /sit.?to.?stand/i),
+  },
+  {
+    key: "bridge_set2",
+    after: 4,
+    offer: "Add a second set of floor glute bridges (2 × 10, bodyweight).",
+    applied: (r1) => (findIn(r1, /glute.?bridge/i)?.sets ?? 0) >= 2,
+  },
+  {
+    key: "curl_set2",
+    after: 6,
+    offer: "Add a second set of leg curls (2 × 10, same weight, 2-second lower).",
+    applied: (r1) => (findIn(r1, /leg.?curl/i)?.sets ?? 0) >= 2,
+  },
+];
+
+/**
+ * How lifts progress this phase. "ladder": only through the restart ladder above,
+ * one confirmed step at a time — the automatic target-bump and drift engines
+ * stand down so they can't propose a weight jump the ladder hasn't reached.
+ * "double": the usual double-progression proposals.
+ */
+export const PROGRESSION_MODE: "ladder" | "double" = "ladder";
+
+/** After the ladder: once bench, row, bridge and leg curl are all at two sets,
+ *  build toward 12 clean reps per set before adding any weight. */
+export const RESTART_AFTER_LADDER =
+  "All four main lifts (DB bench, row, glute bridge, leg curl) are at two sets. Now build toward 12 clean reps per set before increasing any weight — then the smallest weight step, one lift at a time, each confirmed by her first.";
 
 /** Plain label for a tier (undefined tiers on C1/G1 read as essential). */
 export function tierLabel(tier?: Tier): string {

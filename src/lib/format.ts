@@ -1,4 +1,4 @@
-import { SESSIONS, runTraffic, type SessionKey } from "@/lib/program";
+import { SESSIONS, STAIRS_CHECK_SESSIONS, STAIRS_OPTIONS, runTraffic, type SessionKey } from "@/lib/program";
 import type { ProgramSessions } from "@/lib/program-resolve";
 import {
   isRunLog,
@@ -49,6 +49,11 @@ function formatSessionLog(data: SessionLogData, sessions: ProgramSessions = SESS
     data.durationMin != null ? `Duration: ${data.durationMin} min` : null,
     fuel ? `Pre-training fuel: ${fuel}` : null,
     `Knee: ${data.kneeStart}/10 → ${data.kneeEnd}/10`,
+    data.stairsNextAm
+      ? `Left knee on stairs next morning: ${STAIRS_OPTIONS.find((o) => o.value === data.stairsNextAm)?.label ?? data.stairsNextAm}`
+      : STAIRS_CHECK_SESSIONS.includes(data.sessionKey as SessionKey)
+        ? "Left knee on stairs next morning: not answered yet"
+        : null,
     `Bike warm-up: ${data.bikeMin} min`,
     data.sessionRPE != null ? `Session RPE: ${data.sessionRPE}/10` : null,
     data.lastSetRIR != null ? `Last hard set — reps in reserve: ${rirLabel(data.lastSetRIR)}` : null,
@@ -79,7 +84,9 @@ function formatSessionLog(data: SessionLogData, sessions: ProgramSessions = SESS
           ? `Set ${i + 1}: ${s.reps ?? "?"}${ex.weighted !== false ? ` reps × ${s.weight ?? "?"} lbs` : " reps"}`
           : null;
       }).filter(Boolean);
-      if (setStrs.length) lines.push(`${ex.name}: ${setStrs.join(" | ")}`);
+      const variant = ex.variants?.find((v) => v.key === data.variants?.[ex.id]);
+      if (setStrs.length)
+        lines.push(`${ex.name}${variant ? ` [version done: ${variant.name}]` : ""}: ${setStrs.join(" | ")}`);
     });
   }
   lines.push("---");
