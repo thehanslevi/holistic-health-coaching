@@ -3,6 +3,69 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-10 · v6.0 — Full-body A/B strength program (built; awaiting deploy + switch)
+
+Brief: replace the light restart routine (one-set curls, bodyweight bridges)
+with a full-body A/B program; keep completed sessions, bests and features.
+
+**Status:** code committed and pushed (48bf99a); migration 0010 applied
+(additive). **Not deployed and not active** — the production deploy needs an
+explicit go. Activation must follow the deploy (older builds don't know
+sessions A/B): `scripts/seed-phase6.ts --activate <app url>` creates the plan
+(inactive) and switches to it through the app's own route. The Restart plan
+stays active until then.
+
+### The program (as data in the plan, seeded from `program.ts`)
+- **A:** leg press 2×8–10 @155–175 · barbell bench 2×6–8 @65–70 total · barbell
+  RDL 2×8 @95–105 total · seated row 2×10–12 @75–85 · optional calf raise
+  2×10–15 @90–100 · optional dead bug 1×6–8/side.
+- **B:** leg press 2×8–10 (repeat A's tolerated load) · neutral-grip DB bench
+  2×8–12 @25/hand · neutral-grip pulldown 2×8–12 @70–80 (seated row offered if
+  the reach hurts) · leg curl 2×10–12 @55–60 · optional hip thrust 2×8–12 @60 ·
+  optional Pallof 1×10/side.
+- Before both: 5 min easy bike or flat walk; left band TKE 1×10, 2-sec hold
+  (quad-set 6×5-sec holds offered only if comfortable); 1–2 warm-up sets per
+  main lift, logged apart from working sets.
+- Rest: 2–3 min (leg press, bench, RDL) · 90–120 s (DB press, rows, pulldowns,
+  curls, hip thrusts) · 60–90 s (calf, core). The timer runs to the low end and
+  shows the range. Core-only version offered instead of shortening rests.
+- Lifts keep their existing ids (leg press, bench, RDL, row, calf raise, leg
+  curl, hip thrust, pulldown, Pallof, dead bug), so history, comparisons and
+  bests stay attached.
+
+### Rules
+- A → B, 2 a week, 48h+ apart, 45–60 min. Short version = the next workout's
+  first four lifts. Home fallback (H1) counts once, never advances progression.
+- Weights are first-session trial ranges (labelled in the logger with the
+  adjust rule). Planned and done stay distinct.
+- Progression per lift: smallest practical step after the top of the range at
+  2–3 reps in reserve across two exposures (one if 5+ in reserve), no worse
+  symptoms; lower-body steps also need a same/steadier stairs answer. Missing
+  reps-in-reserve or stairs answers hold the lift and say so. <2 in reserve →
+  one step down. She confirms every change; set counts never change.
+- Knee/shoulder: leg press can be skipped with "even a light warm-up felt
+  unreliable"; pressing can be omitted for the shoulder; no overhead pressing,
+  step-downs or single-leg pressing; running stays out while stairs feel shaky.
+
+### Verified (without touching her data)
+- 62 tests pass; 15 new in `src/lib/phase6.test.ts` check order, sets × reps,
+  weights and units, rests, optional labels, substitutions, skip reasons,
+  rotation/spacing/weekly count, warm-ups excluded from volume/PRs/comparisons,
+  and every progression rule including missing data.
+- Real data: all 450 logged sets still render and export; logs hash-identical
+  to the backups. Old sessions now take their label from the fixed template,
+  so a plan can't relabel history.
+- Dry run of the plan that activation will create matches the prescription.
+
+### Open
+- Deploy + switch (needs her go). After switching: run the live history check.
+- Three references aren't in Volt's logs: the leg press "recently logged 175",
+  the calf raise "previously 120", the hip thrust "60 in October" (those were
+  likely watch-only sessions). The notes carry them; name the machine the first
+  time so later sessions compare correctly.
+- The duration estimator gives ~34–38 min (A) / ~30–36 (B) from sets and rests;
+  Today shows the plan's 45–60 for a full session.
+
 ## 2026-11-10 · v5.1 — Plans, honest logs, and the weekly loop
 
 Brief: make the plan editable without touching history, log what was actually

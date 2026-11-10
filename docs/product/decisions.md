@@ -2,6 +2,19 @@
 
 Decisions that shape the product, with the reason. Newest first.
 
+## 2026-11-10 (v6.0)
+
+- **Phase 6 is a new plan, not an edit of the restart.** The restart is archived
+  with its working targets (restorable); A/B starts with none so old targets
+  can't mask the trial ranges.
+- **Lifts keep their ids across plans** so bests and comparisons carry over; a
+  different machine or load basis still never compares.
+- **Warm-up sets are their own record** (`_w` keys): shown and exported, never
+  counted as working sets, volume, PRs or progression evidence.
+- **Rep-range progression waits for evidence, not time:** two clean exposures at
+  the top of the range (one if obviously easy), no worse symptoms, stairs gate
+  for lower body; missing answers hold. No failure, no automatic sets.
+
 ## 2026-11-10
 
 - **Repo is private.** `holistic-health-coaching` went private (her call).
