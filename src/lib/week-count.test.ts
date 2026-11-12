@@ -126,3 +126,19 @@ test("an imported Watch-only strength log counts toward strength, once a day", (
   // ...and not at all on a day with a Volt lift log.
   assert.equal(weekMix([imported, lift("2026-11-10")], MON, NOW).strengthDone, 1);
 });
+
+// ── What the coach is told was Watch-only (2026-11-12) ────────────────────────
+import { watchNotLogged } from "./analytics.ts";
+
+test("a Watch lift on a day with a Volt lift log is the same workout, not a second one", () => {
+  const w = watchNotLogged([lift("2026-11-10")], [watch("2026-11-10", "strength"), watch("2026-11-11", "strength")]);
+  assert.deepEqual(w.map((x) => x.date), ["2026-11-11"]);
+});
+
+test("a Watch walk on a day with an aerobic Volt log is dropped; 'other' always passes", () => {
+  const w = watchNotLogged(
+    [xtrain("2026-11-09", "Walk")],
+    [watch("2026-11-09", "walking"), watch("2026-11-09", "other"), watch("2026-11-10", "walking")],
+  );
+  assert.deepEqual(w.map((x) => `${x.date} ${x.type}`), ["2026-11-09 other", "2026-11-10 walking"]);
+});

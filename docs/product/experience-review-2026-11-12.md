@@ -3,8 +3,8 @@
 Question: what else would make Volt enjoyable and great to use?
 
 **Status: proposals.** Built so far: 1.1, 1.3, 1.4, 1.5, 2.2, 2.4 step 1 and
-most of 1.8, in v6.1 (live 2026-11-12), and 1.2 in v6.2 (server live
-2026-11-12; the iPhone backfill ships with the next build) (see the
+most of 1.8, in v6.1 (live 2026-11-12), 1.2 in v6.2 (live, backfill done),
+and 5.1 in v6.5 (committed 2026-11-12) (see the
 [changelog](CHANGELOG.md)). Everything else is unbuilt and undecided. Decisions go in
 [decisions.md](decisions.md) once Hannah makes them; shipped work goes in
 [CHANGELOG.md](CHANGELOG.md).

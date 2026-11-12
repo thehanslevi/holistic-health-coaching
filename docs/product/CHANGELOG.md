@@ -3,6 +3,51 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-12 · v6.5 — The coach reads today's plan and today's data
+
+Brief: experience review item 5.1. By the app's own judge, 11 of the 26 briefs
+Hannah saw (Sep) were ungrounded. The coach worked out the next workout itself
+from 21 days of logs, never saw Watch workouts, was handed an Aug 13 check-in as
+"latest", and its brief prompt still taught the retired L1/L2 plan and a
+"Saturday defaults to recovery" rule.
+
+**Status: committed, not deployed.**
+
+### What changed (the context every coach surface gets: chat, brief, review)
+- **Next workout = Today's.** It comes from the same `nextWorkout()` Today runs
+  (rotation from the last full session, spacing, "Move it", her timezone), with
+  when it opens and the plan's fallbacks. If a moved workout lands inside the
+  48h window, the coach is told not to recommend lifting before it opens.
+- **The Watch counts.** Watch workouts with no Volt log appear in "this week"
+  and the 21-day outline, after dropping same-day duplicates of a Volt log of
+  the same kind (native ingest saves Watch lifts and walks unlinked even when
+  they were logged in Volt). One shared rule, `watchNotLogged()`.
+- **Dated readings.** The check-in says it isn't today's (last: Aug 13, 91 days
+  ago); the recovery check says it's too old; the last run says its
+  next-morning check is missing, or not due yet if the run was today. New
+  lines: the last Volt strength session (65 days ago) and days moved in the
+  last 7.
+- **Retired plan wording gone** from the brief prompt and the context; the
+  session-filter tool describes A/B first. The brief is told to say a rest day
+  plainly when the plan's spacing makes one.
+- The guard no longer reads a clock time ("opens at 10:30") as a 10 lb load.
+
+### Review
+A 2-agent review confirmed 4 of 6 findings, all fixed: same-day Watch
+duplicates listed as "no Volt log"; a moved-earlier workout's "when" line
+contradicting itself or dropping the spacing rule; "missing" for a run whose
+morning hadn't come; the clock-time false alarm.
+
+### Verified
+- 111 tests pass, 5 new. The coach's context rendered from real data
+  (read-only, no model call): Full Body A today with fallbacks, yesterday's two
+  Watch sessions, last Volt lift 65 days ago, the Aug 13 check-in flagged.
+
+### Open
+- Hannah's private coach prompt (COACH_SYSTEM_PROMPT on Vercel; local copy
+  gitignored) still mentions Phase 4, L1/L2/U1/U2 and Saturday. It's clinical
+  content, so it waits for her.
+
 ## 2026-11-12 · v6.4 — The brief can't turn "reps left" into "reps done"
 
 Brief: with credits restored, the first brief read "After warm-up, if you get

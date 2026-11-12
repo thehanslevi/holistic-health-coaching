@@ -80,7 +80,7 @@ const queryLogs = betaTool({
         type: "string",
         enum: ["A", "B", "R1", "S1", "H1", "L1", "U1", "L2", "U2", "C1", "G1"],
         description:
-          "Only return strength sessions of this type. L1 = Lower Strength, U1 = Upper Strength, L2 = Lower Hypertrophy, U2 = Upper Hypertrophy, C1 = Core + Stability, G1 = optional Glute Focus.",
+          "Only return strength sessions of this type. Current plan: A = Full Body A, B = Full Body B (alternating), S1 = short version, H1 = home fallback. Older plans, kept for history: R1 = Strength Restart, L1 = Lower Strength, U1 = Upper Strength, L2 = Lower Hypertrophy, U2 = Upper Hypertrophy, C1 = Core + Stability, G1 = Glute Focus.",
       },
       limit: {
         type: "integer",

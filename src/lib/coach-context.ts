@@ -4,18 +4,17 @@ import { cycleContextLine, deriveCycleState, type CycleDay } from "@/lib/cycle";
 import { freshness } from "@/lib/freshness";
 import { readHealthRow } from "@/lib/sleep";
 import { formatLogAsText } from "@/lib/format";
-import { daysAgoISO, formatAthleteTime, mondayOf, todayISO } from "@/lib/day";
+import { ATHLETE_TZ, daysAgoISO, formatAthleteTime, mondayOf, todayISO } from "@/lib/day";
 import {
   PHASE,
   PHASE_MODEL_SUMMARY,
   ROLLING_RULES,
-  SESSION_SEQUENCE,
-  nextStrengthSession,
   runTraffic,
   type SessionKey,
   type Tier,
 } from "@/lib/program";
-import { computeCycle } from "@/lib/analytics";
+import { WATCH_STRENGTH_RE, activeDaysInWindow, watchNotLogged } from "@/lib/analytics";
+import { isStrengthLog, nextWorkout, type ScheduleMove } from "@/lib/schedule";
 import { restartStatus, restartStatusText } from "@/lib/restart";
 import { planConfigOf } from "@/lib/plan";
 import { decideNext } from "@/lib/decision";
@@ -102,7 +101,7 @@ export async function buildCoachCore(): Promise<string> {
   const monday = mondayOf();
   const today = todayISO();
 
-  const [weekRes, checkinRes, healthRes, hrvRes, recoveryRes, cycleRes, profileRes, decisions, lastRunRes, recentRes, ovrRes, phaseRes, progRes, changesRes] =
+  const [weekRes, checkinRes, healthRes, hrvRes, recoveryRes, cycleRes, profileRes, decisions, lastRunRes, recentRes, ovrRes, phaseRes, progRes, changesRes, watchRes, movesRes] =
     await Promise.all([
       db.from("hrl_logs").select("logged_at, kind, session_key").gte("logged_at", monday),
       db.from("hrl_checkins").select("*").order("date", { ascending: false }).limit(1),
@@ -144,6 +143,18 @@ export async function buildCoachCore(): Promise<string> {
       db
         .from("hrl_program_changes")
         .select("id, created_at, reverted_at, session_key, phase_id, summary"),
+      // Watch workouts with no Volt log behind them (walks, classes, Watch-only
+      // lifting): the coach counted Volt logs only, so a week the Watch
+      // recorded read as empty.
+      db
+        .from("hrl_workouts")
+        .select("type, started_at, local_date, duration_s")
+        .is("log_id", null)
+        .neq("status", "dismissed")
+        .gte("started_at", `${daysAgoISO(21)}T00:00:00Z`)
+        .order("started_at", { ascending: false }),
+      // "Move it" notes, so the next workout matches the one Today shows.
+      db.from("hrl_schedule_moves").select("*"),
     ]);
 
   const week = (weekRes.data ?? []) as { logged_at: string; kind: string; session_key: string | null }[];
@@ -151,21 +162,72 @@ export async function buildCoachCore(): Promise<string> {
   const runs = week.filter((w) => w.kind === "run");
   const xtrain = week.filter((w) => w.kind === "xtrain");
 
+  const md = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(8, 10)}`;
+  /** Whole days from a calendar date to today. */
+  const daysSince = (iso: string) =>
+    Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${iso.slice(0, 10)}T12:00:00Z`)) / 86_400_000);
+  const ago = (iso: string) => {
+    const n = daysSince(iso);
+    return n === 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`;
+  };
+  // Unlinked in the database doesn't mean unlogged: drop Watch workouts that
+  // are a same-day Volt log of the same kind (the weekly-floor rule).
+  const watch = watchNotLogged(
+    (recentRes.data ?? []) as unknown as LogRow[],
+    ((watchRes.data ?? []) as { type: string; started_at: string; local_date: string | null; duration_s: number | null }[]).map(
+      (w) => ({
+        date: w.local_date ?? todayISO(new Date(w.started_at)),
+        type: w.type,
+        min: Math.round((w.duration_s ?? 0) / 60),
+      }),
+    ),
+  );
+  const watchWeek = watch.filter((w) => w.date >= monday);
+
   const lines: string[] = [
     "RIGHT NOW — auto-generated, current as of this message. This is a summary, not the data. You have tools; use them to look at the actual logs, lift histories, run responses, and health series before making a call. Do not answer a question about a trend, a progression, or how something has been going from this block alone — go read it.",
     `Today: ${today} (week starting ${monday})`,
     `Current program phase: ${(phaseRes.data?.[0] as { name?: string; phase_number?: number } | undefined)?.name ? `Phase ${(phaseRes.data?.[0] as { phase_number?: number }).phase_number}: ${(phaseRes.data?.[0] as { name?: string }).name}` : PHASE}`,
     "",
-    `This week so far: ${sessions.length} strength session(s)${
+    `This week so far, logged in Volt: ${sessions.length} strength session(s)${
       sessions.length ? ` (${sessions.map((s) => s.session_key).filter(Boolean).join(", ")})` : ""
-    }, ${runs.length} run(s), ${xtrain.length} cross-training.`,
+    }, ${runs.length} run(s), ${xtrain.length} cross-training.${
+      watchWeek.length
+        ? ` Recorded by the Watch with no Volt log: ${watchWeek.map((w) => `${md(w.date)} ${w.type} ${w.min}m`).join(", ")}. These count as activity (Watch-only strength counts once toward the weekly floor); don't call the week empty.`
+        : ""
+    }`,
   ];
 
-  const checkin = (checkinRes.data?.[0] ?? null) as Checkin | null;
+  // How long since she last lifted in Volt, and what the Watch saw since: after
+  // a long gap this is a comeback, and the trial ranges are the starting point.
+  const allSessions = (progRes.data ?? []) as unknown as LogRow[];
+  const lastLift = [...allSessions].reverse().find(isStrengthLog);
+  if (lastLift) {
+    const watchLiftsSince = watch.filter((w) => WATCH_STRENGTH_RE.test(w.type) && w.date > lastLift.logged_at);
+    lines.push(
+      `Last strength session logged in Volt: ${lastLift.logged_at} (${ago(lastLift.logged_at)}).${
+        watchLiftsSince.length ? ` Watch-recorded strength since (last 21 days): ${watchLiftsSince.map((w) => md(w.date)).join(", ")}.` : ""
+      }`,
+    );
+  }
   lines.push(
-    checkin
-      ? `Latest readiness check-in: ${checkin.readiness.toUpperCase()} on ${checkin.date}${checkin.note ? ` — "${checkin.note}"` : ""}`
-      : "No readiness check-in recorded.",
+    `Days with any activity in the last 7 (Volt logs or Watch): ${activeDaysInWindow(
+      (recentRes.data ?? []) as unknown as LogRow[],
+      7,
+      new Date(`${today}T12:00:00`),
+      watch.map((w) => w.date),
+    )}.`,
+  );
+
+  const checkin = (checkinRes.data?.[0] ?? null) as Checkin | null;
+  // An old check-in is not today's readiness (the last one was months old and
+  // was being handed over as "latest").
+  lines.push(
+    !checkin
+      ? "No readiness check-in recorded. Today's readiness is unknown."
+      : checkin.date === today
+        ? `Readiness check-in today: ${checkin.readiness.toUpperCase()}${checkin.note ? ` — "${checkin.note}"` : ""}`
+        : `No readiness check-in today, so today's readiness is unknown. The last one was ${checkin.readiness.toUpperCase()} on ${checkin.date} (${ago(checkin.date)}); don't treat it as today's.`,
   );
 
   const healthRaw = (healthRes.data?.[0] ?? null) as HealthRow | null;
@@ -241,7 +303,12 @@ export async function buildCoachCore(): Promise<string> {
       recovery.post_training_fuel ? `post-training fuel: ${recovery.post_training_fuel}` : null,
       recovery.protein_floor ? `protein floor yesterday: ${recovery.protein_floor}` : null,
     ].filter(Boolean);
-    if (bits.length) lines.push(`Recovery check (${recovery.date}): ${bits.join(", ")}.`);
+    if (bits.length) {
+      const old = daysSince(recovery.date) > 3;
+      lines.push(
+        `Recovery check (${recovery.date}, ${ago(recovery.date)}): ${bits.join(", ")}.${old ? " Too old to describe how she's eating or recovering now." : ""}`,
+      );
+    }
   }
 
   const cycleLine = cycleLineFor((cycleRes.data ?? []) as CycleDay[], today);
@@ -251,7 +318,13 @@ export async function buildCoachCore(): Promise<string> {
   if (lastRun) {
     const t = runTraffic(lastRun.data.run_am_knee, lastRun.data.run_am_ankle);
     lines.push(
-      `Most recent run: ${lastRun.logged_at}, ${lastRun.data.run_dist || "?"} mi — next-AM signal ${t.light}. Call get_run_history before any volume decision; one run is not a trend.`,
+      `Most recent run: ${lastRun.logged_at} (${ago(lastRun.logged_at)}), ${lastRun.data.run_dist || "?"} mi — ${
+        t.light !== "none"
+          ? `next-AM signal ${t.light}`
+          : daysSince(lastRun.logged_at) === 0
+            ? "next-morning check not due until tomorrow"
+            : "no next-morning check recorded (missing, not fine)"
+      }. Call get_run_history before any volume decision; one run is not a trend.`,
     );
   } else {
     lines.push("No runs logged.");
@@ -266,8 +339,7 @@ export async function buildCoachCore(): Promise<string> {
     session_key: string | null;
     data: Record<string, unknown> | null;
   }[];
-  if (recent.length) {
-    const md = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(8, 10)}`;
+  if (recent.length || watch.length) {
     const label = (r: (typeof recent)[number]): string => {
       if (r.kind === "session") return r.session_key || "session";
       if (r.kind === "run") {
@@ -280,57 +352,80 @@ export async function buildCoachCore(): Promise<string> {
       }
       return r.kind;
     };
+    const items = [
+      ...recent.map((r) => ({ date: r.logged_at, text: label(r) })),
+      ...watch.map((w) => ({ date: w.date, text: `Watch ${w.type} ${w.min}m (no Volt log)` })),
+    ].sort((a, b) => b.date.localeCompare(a.date));
     lines.push(
       "",
-      `RECENT TRAINING (last 21 days, newest first) — a skeleton, not the detail. For weights, reps, and how it went, use query_logs / get_run_history / get_exercise_progression: ${recent
-        .map((r) => `${md(r.logged_at)} ${label(r)}`)
+      `RECENT TRAINING (last 21 days, newest first) — a skeleton, not the detail. For weights, reps, and how it went, use query_logs / get_run_history / get_exercise_progression: ${items
+        .map((i) => `${md(i.date)} ${i.text}`)
         .join(" · ")}`,
     );
   }
 
   // The upcoming strength session's ACTUAL prescription, resolved from the live
   // program (+ her overrides). Without this the coach invented loads from her
-  // most recent log — carrying the L1 strength RDL (150 for 5–7) onto the L2
-  // hypertrophy day (95 for 10–12), which is both wrong and unsafe. Any load the
-  // coach names for the next session must come from HERE, not from the last log.
-  // The plan's own rotation (A → B), not a code constant.
+  // most recent log, carrying a strength load from one session onto a
+  // higher-rep session, which is both wrong and unsafe. Any load the coach names
+  // for the next session must come from HERE, not from the last log.
+  //
+  // Which session, and when, is the plan's own call: the same nextWorkout() the
+  // Today screen runs (rotation from the last FULL session, spacing from the
+  // last strength session, "Move it" notes), in her timezone. The coach used to
+  // work this out itself from 21 days of logs and could name a different
+  // workout than Today after a gap.
   const activeConfig = planConfigOf(
     (phaseRes.data?.[0] as { config?: unknown } | undefined)?.config ?? null,
     (phaseRes.data?.[0] as { phase_number?: number } | undefined)?.phase_number,
   );
-  const rotation = activeConfig.sequence.length ? activeConfig.sequence : SESSION_SEQUENCE;
-  const lastStrengthIdx = (() => {
-    const r = recent.find((x) => x.kind === "session" && x.session_key && rotation.includes(x.session_key as SessionKey));
-    return r ? rotation.indexOf(r.session_key as SessionKey) : -1;
-  })();
-  const nextKey = rotation[(lastStrengthIdx + 1) % rotation.length];
-  void nextStrengthSession;
   const resolved = resolveProgram(
     (phaseRes.data?.[0] as { program_snapshot?: unknown } | undefined)?.program_snapshot ?? null,
     (ovrRes.data ?? []) as ProgramOverride[],
   );
+  const next = nextWorkout({
+    logs: allSessions,
+    sessions: resolved,
+    config: activeConfig,
+    moves: (movesRes.data ?? []) as ScheduleMove[],
+    today,
+    now: new Date(),
+    zone: ATHLETE_TZ,
+  });
+  const nextKey: SessionKey = next.sessionKey;
   const nextSession = resolved[nextKey];
   if (nextSession) {
     const list = nextSession.exercises
       .map((e) => `- ${e.name}: ${e.sets}×${e.reps} @ ${e.target} [${tierWord(e.tier)}]`)
       .join("\n");
+    const minHours = activeConfig.schedule.minHoursBetween;
+    // The spacing window can open later than the workout's date when she moved
+    // it earlier ("Move it" allows any day from today): say so, so the coach
+    // never endorses lifting inside the 48h.
+    const openDay = next.opensAt ? todayISO(new Date(next.opensAt)) : null;
+    const spacing = next.opensAt ? `the plan's ${minHours}h spacing opens ${formatAthleteTime(next.opensAt)}` : null;
+    const moved = next.why === "moved" ? ", where she moved it" : "";
+    let when: string;
+    if (next.date <= today) {
+      if (!next.opensAt) when = `today${moved}`;
+      else if (openDay === today) when = `today${moved}, from ${formatAthleteTime(next.opensAt)} (${minHours}h after the last strength session)`;
+      else when = `today${moved}, but ${spacing}; don't recommend lifting before then`;
+    } else {
+      const rel = -daysSince(next.date) === 1 ? "tomorrow" : `in ${-daysSince(next.date)} days`;
+      when = `${next.date} (${rel})${moved}${spacing && openDay && openDay >= next.date ? `; ${spacing}` : ""}; until then it's a rest day by the plan`;
+    }
+    const minutes = activeConfig.schedule.targetMinutes ? activeConfig.schedule.targetMinutes.join("–") : String(next.minutes);
+    const short = activeConfig.shortSession
+      ? resolved[activeConfig.shortSession]?.label ?? activeConfig.shortSession
+      : activeConfig.shortCoreOnly
+        ? "Core only (this workout's Tier A lifts)"
+        : null;
+    const home = activeConfig.homeSession ? resolved[activeConfig.homeSession]?.label ?? activeConfig.homeSession : null;
     lines.push(
       "",
-      `NEXT STRENGTH SESSION IN THE ROTATION: ${nextKey} — ${nextSession.label} (${nextSession.subtitle}). These are THIS session's prescribed loads — the authoritative plan for it:\n${list}\nWhen you name a weight or rep count for this session, take it from HERE. NEVER carry a load or rep count from a different session or rep range into it — each lift is session-specific (the L1 RDL is a ~strength load for 5–7 reps; the L2 RDL is a ~hypertrophy load for 10–12 reps — different lifts at different weights, do not conflate). Tier A is the essential core; B is useful; C is optional. The tiers exist so SHE can decide what to cut on a bad day — they are not a cue for you. Do not tell her to skip, trim, or reorder exercises "if you run out of time": you do not know her schedule, and this session fits comfortably in a normal gym visit. Only suggest trimming to Tier A when her own readiness check-in is Low, and say it's because of readiness, not time.`,
-    );
-  }
-
-  // Spacing: the minimum gap between strength sessions is a hard rule in this
-  // phase, so the coach gets the actual earliest start, not a weekday guess.
-  const spacing = computeCycle(recent as unknown as LogRow[]);
-  if (spacing.lastStrength && spacing.nextStrengthAt) {
-    lines.push(
-      "",
-      `STRENGTH SPACING: last strength session ${spacing.lastStrength} on ${spacing.lastStrengthDate}${
-        spacing.lastStrengthAt ? ` (started ~${formatAthleteTime(spacing.lastStrengthAt)})` : ""
-      }. The next one should start no earlier than ${formatAthleteTime(spacing.nextStrengthAt)} — ${
-        spacing.strengthSpacingOk ? "that window is open now." : "NOT YET: don't recommend a strength session before then."
-      }`,
+      `NEXT STRENGTH SESSION: ${nextKey} — ${nextSession.label} (${nextSession.subtitle}), about ${minutes} min. When: ${when}. This is the same next workout her Today screen shows; name this one, not another.${
+        short || home ? ` Her plan's fallbacks: ${[short ? `short version: ${short}` : null, home ? `home: ${home}` : null].filter(Boolean).join("; ")} (they count for the habit, never advance progression).` : ""
+      } These are THIS session's prescribed loads — the authoritative plan for it:\n${list}\nWhen you name a weight or rep count for this session, take it from HERE. Every load here belongs to this session and its rep range; never carry a load or rep count from a different session, rep range or earlier plan into it. Tier A is the essential core; B is useful; C is optional. The tiers exist so SHE can decide what to cut on a bad day — they are not a cue for you. Do not tell her to skip, trim, or reorder exercises "if you run out of time": you do not know her schedule, and this session fits comfortably in a normal gym visit. Only suggest trimming to Tier A when her own readiness check-in is Low, and say it's because of readiness, not time.`,
     );
   }
 

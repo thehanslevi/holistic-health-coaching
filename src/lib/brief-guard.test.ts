@@ -40,3 +40,9 @@ test("one 'left' can't excuse the other half of a semicolon sentence", () => {
   assert.deepEqual(rules("5+ clean reps left after the warm-up, go up a little; fewer than 2 reps left, go down."), []);
 });
 
+
+test("an opening time isn't read as a load", () => {
+  assert.deepEqual(rules("Rest day by the plan: Full Body B opens tomorrow at 10:30 AM."), []);
+  assert.deepEqual(rules("Rest day: B opens tomorrow at 11 am."), []);
+  assert.ok(rules("Leg press at 135 today.").includes("load-not-in-session"));
+});

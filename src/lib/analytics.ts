@@ -628,6 +628,37 @@ export const WATCH_STRENGTH_RE = /strength|functional|core/i;
 const WATCH_RUN_RE = /run/i;
 const WATCH_AEROBIC_RE = /walk|cycl|bik|swim|row|ellip|hik|stair|cardio|dance/i;
 
+/**
+ * Watch workouts that aren't already a Volt log of the same kind that day.
+ * Native ingest saves Watch lifts, walks and rides unlinked even when she logged
+ * the same workout in Volt, so "no log_id" doesn't mean "no Volt log": strength
+ * on a day with a Volt lift log (or an imported Watch-only strength log), a run
+ * on a day with a run log, and a walk/ride/swim on a day with an aerobic
+ * cross-training log are the same workout. Anything else passes through.
+ */
+export function watchNotLogged<T extends { date: string; type: string }>(logs: LogRow[], watch: T[]): T[] {
+  const liftDays = new Set(
+    logs
+      .filter(
+        (r) =>
+          (isSessionLog(r) && STRENGTH_KEYS.has(r.data.sessionKey as SessionKey)) ||
+          (isXtrainLog(r) && isWatchOnlyStrength(r.data)),
+      )
+      .map((r) => r.logged_at),
+  );
+  const runDays = new Set(logs.filter(isRunLog).map((r) => r.logged_at));
+  const aerobicDays = new Set(logs.filter((r) => isXtrainLog(r) && AEROBIC_RE.test(r.data.modality)).map((r) => r.logged_at));
+  return watch.filter((w) =>
+    WATCH_STRENGTH_RE.test(w.type)
+      ? !liftDays.has(w.date)
+      : WATCH_RUN_RE.test(w.type)
+        ? !runDays.has(w.date)
+        : WATCH_AEROBIC_RE.test(w.type)
+          ? !aerobicDays.has(w.date)
+          : true,
+  );
+}
+
 /** Strength/aerobic/rest mix for one Monday–Sunday week. Watch workouts with no
  *  Volt log count too: a week the Watch recorded is not an empty week. */
 export function weekMix(

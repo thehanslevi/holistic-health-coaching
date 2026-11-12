@@ -47,7 +47,8 @@ function prescribedLoads(context: string): Set<number> {
 /** Loads the brief asserts ("@ 95", "at 95", "95 lb"). */
 function assertedLoads(text: string): number[] {
   const out: number[] = [];
-  for (const m of text.matchAll(/(?:@|\bat)\s*(\d{2,3})(?:\s*(?:lb|lbs))?\b/gi)) out.push(Number(m[1]));
+  // Not a clock time: "opens at 10:30", "at 11 am".
+  for (const m of text.matchAll(/(?:@|\bat)\s*(\d{2,3})(?!\s*[:.]\d)(?!\s*(?:am|pm)\b)(?:\s*(?:lb|lbs))?\b/gi)) out.push(Number(m[1]));
   for (const m of text.matchAll(/\b(\d{2,3})\s*(?:lb|lbs)\b/gi)) out.push(Number(m[1]));
   return out;
 }
