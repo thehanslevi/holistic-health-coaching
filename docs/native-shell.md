@@ -42,6 +42,22 @@ lines of Swift we own (`ios/App/App/HealthSync.swift`):
      "Lifted 11:02–11:41 — log the sets?" which opens the logger with the
      rotation's next session and the timestamps prefilled.
 5. **Foreground catch-up** on every app open (belt and braces).
+6. **Whole days only** (2026-11-12): each metrics post covers the days inside
+   its window; a resting-HR sample that began the day before used to arrive as
+   a day carrying nothing else. Sleep is read from a day before the window, so
+   the night ending on its first day keeps its pre-midnight stages (each day's
+   last write used to be that cut-short first day: 1.5–3h "nights").
+7. **One-time history backfill** (2026-11-12, next build): on the first
+   unlocked launch or foreground after install, every day since 2026-08-23
+   (the app's first sync day; earlier days are Health Auto Export's and are
+   left alone) is re-derived and re-sent in 30-day pieces, oldest first, as
+   the app's own source. That fills the 31 days the old batch write blanked
+   (Aug 25 → Oct 31) and replaces the cut-short nights.
+   `volt.healthBackfill.v1.done` in UserDefaults marks it done; a failed piece
+   or a HealthKit read error leaves it unset and it runs again next time.
+   **The server's health write fix must be live before this build is
+   installed**, so the re-sent days go through the writer that never blanks a
+   field. Take a backup (`scripts/backup.mjs`) before installing.
 
 Entitlements: HealthKit, HealthKit background delivery, Background Modes
 (processing, remote-notification), Push.

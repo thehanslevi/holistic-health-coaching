@@ -2,6 +2,16 @@
 
 Decisions that shape the product, with the reason. Newest first.
 
+## 2026-11-12 (v6.2)
+
+- **A sync never blanks a field.** Health values are only ever written with a
+  real value; a value a sync didn't carry stays as it was.
+- **The iPhone app owns a day it has written.** It reads HealthKit directly.
+  Health Auto Export and the Shortcut fill its gaps, and may raise its step or
+  energy totals, but don't overwrite its sleep, HRV or resting HR.
+- **The history backfill re-derives only the iPhone app's own days** (since
+  Aug 23). Earlier days came from Health Auto Export and are left alone.
+
 ## 2026-11-12 (v6.1)
 
 - **The morning push never waits on the coach.** It is built from the plan and

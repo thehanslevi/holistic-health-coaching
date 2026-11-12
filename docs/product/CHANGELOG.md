@@ -3,6 +3,66 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-12 · v6.2 — Health sync stops erasing nights
+
+Brief: experience review item 1.2. Sleep was filled on 27 of the last 60 days
+and HRV on 40; 31 days (Aug 25 → Oct 31) held only resting HR.
+
+**Status: server fix deploying 2026-11-12 at Hannah's go; the iPhone part
+(backfill) ships with the next iPhone build.**
+
+### What was wrong
+- **The server blanked fields.** Each multi-day sync was written in one batch
+  upsert, and a batch names the union of every row's columns, writing null
+  wherever a row lacks one (confirmed in postgrest-js `upsert`). The iPhone
+  app's 7-day window always included an extra edge day carrying only a
+  resting-HR sample, so every sync blanked that day's sleep, HRV, steps and
+  energy. The Nov 10 backups already had the blanks, so they can't restore
+  them; HealthKit on the phone still has the data.
+- **The iPhone app cut nights short.** Its sleep query started at midnight of
+  the window's first day, dropping the pre-midnight stages of that night, and
+  each day's last write came while it was that first day. That produced the
+  1.5–3h "nights" in October (10-09 1.53h, 10-20 2.79h, 11-02 3.04h).
+
+### What changed
+- **Server (src/lib/health-write.ts):** a field is only ever written with a
+  real value; rows are written in batches that name exactly the columns they
+  carry. The iPhone app owns a day once it has written it: Health Auto Export
+  and the Shortcut fill that day's gaps but don't overwrite its sleep, HRV or
+  resting HR; a larger step or energy total from them does replace a smaller
+  one (those only grow through a day). The single-day Shortcut path uses the
+  same writer. The sync log still records the dates received.
+- **iPhone app (next build):** posts whole days only; reads sleep from a day
+  before the window; on the first unlocked open after install, re-sends every
+  day since Aug 23 in 30-day pieces, which fills the 31 blank days and
+  replaces the cut-short nights. Days before Aug 23 (Health Auto Export's)
+  are left alone. A HealthKit read error or a failed piece means it runs
+  again next time. Compiles for the simulator.
+
+### Review
+A 4-agent review (write path; source precedence and data risk; each finding
+checked by a skeptic) confirmed 5 of 6 findings, all fixed: the cut-short first
+night; the backfill rewriting the summer's Health Auto Export days (now starts
+Aug 23); the backfill marking itself done when HealthKit was locked; an early
+energy or step total freezing a day; and the first-night fix applied to the
+backfill's windows.
+
+### Verified
+- 97 tests pass, 10 new: the Oct 30 failure replayed against a PostgREST-
+  faithful simulator (sleep, HRV and steps survive an edge-day post); every
+  batch's rows share one column set; blanks/NaN never written; precedence for
+  the iPhone app vs Health Auto Export, including cumulative totals.
+- iOS app builds for the simulator.
+- Backup of every hrl_ table before deploy (`private/backups/…-pre-health-write`).
+- Not tested against the live database by design (the local server writes to
+  production). Watch the next syncs: no new resting-HR-only days.
+
+### Open
+- The 31 blank days and the short nights stay as they are until the next
+  iPhone build is installed and opened unlocked (backup first).
+- Days the current phone build writes in the meantime are still first-day
+  short on sleep; the backfill re-derives them.
+
 ## 2026-11-12 · v6.1 — Nothing goes quiet; the logger keeps what's confirmed
 
 Brief: the first batch from the [experience review](experience-review-2026-11-12.md)

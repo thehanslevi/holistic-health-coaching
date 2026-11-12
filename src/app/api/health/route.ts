@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkAuth, errorResponse } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { todayISO } from "@/lib/day";
+import { planHealthWrites, type IncomingDay, type StoredDay } from "@/lib/health-write";
 
 const NUM_FIELDS = ["sleep_hours", "steps", "resting_hr", "hrv", "active_energy"] as const;
 type NumField = (typeof NUM_FIELDS)[number];
@@ -208,13 +209,42 @@ function parseCycle(data: Record<string, unknown>): CycleUpsert[] {
   return [...out.values()];
 }
 
-function rowFromAgg(date: string, agg: DayAgg, source: string) {
-  const row: Record<string, unknown> = { date, source, updated_at: new Date().toISOString() };
+function dayFromAgg(date: string, agg: DayAgg): IncomingDay {
+  const day: IncomingDay = { date };
   for (const f of NUM_FIELDS) {
     const v = agg[f];
-    if (v != null && !Number.isNaN(v)) row[f] = roundField(f, v);
+    if (v != null && !Number.isNaN(v)) day[f] = roundField(f, v);
   }
-  return row;
+  return day;
+}
+
+/**
+ * Write a sync's days without blanking anything (see lib/health-write.ts):
+ * read what's stored for those dates, then upsert in batches whose rows all
+ * name the same columns. Returns the dates that got at least one value.
+ */
+async function writeHealthDays(
+  db: ReturnType<typeof supabase>,
+  days: IncomingDay[],
+  source: string,
+): Promise<string[]> {
+  if (!days.length) return [];
+  const { data: stored, error: readError } = await db
+    .from("hrl_health")
+    .select("date, source, sleep_hours, steps, resting_hr, hrv, active_energy")
+    .in(
+      "date",
+      days.map((d) => d.date),
+    );
+  if (readError) throw new Error(readError.message);
+  const batches = planHealthWrites(days, (stored ?? []) as StoredDay[], source, new Date().toISOString());
+  const written: string[] = [];
+  for (const batch of batches) {
+    const { error } = await db.from("hrl_health").upsert(batch, { onConflict: "date" });
+    if (error) throw new Error(error.message);
+    written.push(...batch.map((r) => r.date as string));
+  }
+  return written.sort();
 }
 
 // Record every inbound attempt — accepted or rejected — so a stalled sync can be
@@ -253,7 +283,7 @@ async function recordSync(req: NextRequest, ev: SyncEvent, bytes: number | null)
 // Upsert Apple Health metrics. Accepts EITHER:
 //  1. Health Auto Export's nested payload: { data: { metrics: [...] } }  (preferred)
 //  2. A flat single-day body: { date?, sleep_hours, steps, resting_hr, hrv, active_energy }
-// Only fields present are written, so partial pushes are safe.
+// Only fields present are written, and never as null (lib/health-write.ts).
 export async function POST(req: NextRequest) {
   const bytes = Number(req.headers.get("content-length")) || null;
   const unauthorized = checkAuth(req);
@@ -273,17 +303,16 @@ export async function POST(req: NextRequest) {
       const source = typeof body?.source === "string" && body.source ? String(body.source).slice(0, 40) : "health-auto-export";
       let healthCount = 0;
       let healthDates: string[] = [];
+      let healthWritten: string[] = [];
       if (Array.isArray(hae.metrics)) {
         const byDate = parseHaeMetrics(hae.metrics);
-        const rows = [...byDate.entries()]
-          .map(([date, agg]) => rowFromAgg(date, agg, source))
-          .filter((r) => NUM_FIELDS.some((f) => r[f] != null));
-        if (rows.length) {
-          const { error } = await db.from("hrl_health").upsert(rows, { onConflict: "date" });
-          if (error) throw new Error(error.message);
-          healthCount = rows.length;
-          healthDates = rows.map((r) => r.date as string);
-        }
+        const days = [...byDate.entries()]
+          .map(([date, agg]) => dayFromAgg(date, agg))
+          .filter((d) => NUM_FIELDS.some((f) => d[f] != null));
+        // The sync log keeps the dates received; `written` says which changed.
+        healthWritten = await writeHealthDays(db, days, source);
+        healthDates = days.map((d) => d.date);
+        healthCount = days.length;
       }
 
       const cycleRows = parseCycle(hae as Record<string, unknown>);
@@ -312,40 +341,34 @@ export async function POST(req: NextRequest) {
         );
         return NextResponse.json({
           ok: true,
-          health: { upserted: healthCount, dates: healthDates },
+          health: { received: healthCount, dates: healthDates, written: healthWritten },
           cycle: { upserted: cycleRows.length, period_days: cycleRows.filter((r) => r.is_period).length },
         });
       }
     }
 
-    // Flat single-day fallback (legacy Shortcut style).
+    // Flat single-day fallback (legacy Shortcut style). Same write rules.
     const date = (body?.date as string) || todayISO();
-    const row: Record<string, unknown> = {
-      date,
-      source: body?.source || "shortcut",
-      updated_at: new Date().toISOString(),
-    };
+    const flatSource = String(body?.source || "shortcut");
+    const day: IncomingDay = { date };
     for (const f of NUM_FIELDS) {
       if (body?.[f] !== undefined && body[f] !== null && body[f] !== "") {
         let n = Number(body[f]);
         if (!Number.isNaN(n)) {
           if (f === "sleep_hours") n = normalizeSleep(n);
-          row[f] = roundField(f, n);
+          day[f] = roundField(f, n);
         }
       }
     }
-    const { data, error } = await db
-      .from("hrl_health")
-      .upsert(row, { onConflict: "date" })
-      .select()
-      .single();
+    await writeHealthDays(db, [day], flatSource);
+    const { data, error } = await db.from("hrl_health").select("*").eq("date", date).maybeSingle();
     if (error) throw new Error(error.message);
     await recordSync(
       req,
-      { status: 200, ok: true, source: String(row.source), health_count: 1, health_dates: [date] },
+      { status: 200, ok: true, source: flatSource, health_count: 1, health_dates: [date] },
       bytes,
     );
-    return NextResponse.json(data);
+    return NextResponse.json(data ?? { date, written: false });
   } catch (e) {
     await recordSync(
       req,

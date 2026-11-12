@@ -48,7 +48,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // Belt and braces: every foreground is a sync, so opening the app is
         // always enough to bring the server current even if a background
         // delivery was missed.
-        HealthSync.shared.syncAll(reason: "foreground") { }
+        // The one-time backfill retries here too: iOS can keep the app alive
+        // for days without a fresh launch.
+        HealthSync.shared.syncAll(reason: "foreground") { HealthSync.shared.backfillIfNeeded() }
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
