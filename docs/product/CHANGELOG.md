@@ -3,6 +3,22 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-12 · Coach prompt: no default Saturday rest (LIVE)
+
+Hannah: Saturday rest is not her rule. The live coach prompt said "Saturday
+defaults to recovery", which disagreed with v6.5's brief prompt (rest comes
+from the plan's 48-hour spacing). Only that bullet changed; the rest of the
+drafted prompt update still waits on her other answers.
+
+- **Live since 2026-11-12** (Vercel setting updated in place, deployment
+  hrl-mzn6yn34b, at Hannah's go). Local copy updated to match; the previous
+  text is backed up in `private/` (gitignored).
+- **New: `GET /api/coach/prompt-status`** reports which prompt the coach runs
+  (env / file / generic) and a 12-character hash, never the text. The Vercel
+  setting can't be read back, so this is how a prompt change is confirmed.
+  After the deploy it reported `env`, `f7bf17dbb440`, 36,163 characters: the
+  same as the local file.
+
 ## 2026-11-12 · v6.5 — The coach reads today's plan and today's data
 
 Brief: experience review item 5.1. By the app's own judge, 11 of the 26 briefs
@@ -54,9 +70,7 @@ morning hadn't come; the clock-time false alarm.
   contradicts, with 8 questions for Hannah (Saturday rest, left knee status,
   phase priorities, aerobic target, yellow days, cycle, "Session A or C",
   leftover examples). Nothing applied until she answers. Saturday answered:
-  not her rule, dropped from the draft; a Saturday-only change to the live
-  prompt is ready, since the live prompt still says "Saturday defaults to
-  recovery" while the brief prompt says rest comes from the plan's spacing.
+  not her rule; dropped from the draft and from the live prompt (entry above).
 
 ## 2026-11-12 · v6.4 — The brief can't turn "reps left" into "reps done"
 
