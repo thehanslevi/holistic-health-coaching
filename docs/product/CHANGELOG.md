@@ -9,8 +9,11 @@ Brief: with credits restored, the first brief read "After warm-up, if you get
 5+ clean reps, go up. Under 2 clean reps, drop the weight." The plan's rule is
 5+ clean reps LEFT. As written, every 8–10 set says go up. The guard passed it.
 
-**Status: committed, not deployed.** Today's cached brief still has the wrong
-wording until the deploy and a forced regenerate.
+**Status: live since 2026-11-12** (deployment hrl-oulr6avai, commit afdaa06, at
+Hannah's go). Today's brief was regenerated on production: "Full Body A
+today: leg press 2×8-10 @ 155-175. After warm-up, if you have 5+ clean reps
+left go up. Fewer than 2 left, drop the weight." Draft and rewrite both kept
+"left"; guard clean, no retry, no fallback.
 
 ### What changed
 - **New guard rule (reps-left-dropped):** any sentence or clause (split on
