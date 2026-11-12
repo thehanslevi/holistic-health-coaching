@@ -9,8 +9,12 @@ Brief: the first batch from the [experience review](experience-review-2026-11-12
 (1.1, 1.3, 1.4, 1.5, 2.2, 2.4 step 1, most of 1.8), done before the first A/B
 sessions because three of them decide whether v6 progression works at all.
 
-**Status: committed, not deployed.** Production runs v6.0 until Hannah says
-deploy.
+**Status: live since 2026-11-12** (deployment hrl-cqseaanz2, commit 95b0fdb,
+at Hannah's go). Checked on production: /api/brief answers "coach offline ·
+out of credits · last brief 2026-09-27"; a dry run of the morning push builds
+"Volt · Thu morning — Full Body A is up today, about 45–60 min." with the coach
+failing; Today's routes answer 200; an empty-body push DELETE is refused (400).
+The first real send is the next 12:00 UTC cron.
 
 ### What changed
 - **The morning push no longer waits on the coach.** It was silent from
@@ -79,8 +83,9 @@ twice; Health-imported Watch strength was missing from the week card.
 - Lint: no new errors (16 pre-existing).
 
 ### Not verified / open
-- Delivery on the phone: needs the deploy, and pushes go to the Home Screen
-  web app only; the native shell still has no push (review 2.4 step 2).
+- Delivery on the phone: the first send is the next morning cron; pushes go
+  to the Home Screen web app only, and the native shell still has no push
+  (review 2.4 step 2).
 - The coach stays offline until the Anthropic account has credits.
 - Review items not in this batch: 1.2 health overwrite (next), 1.6 first
   paint, 2.1 Watch-to-log card, 2.5 stairs timing, 3.3 welcome back, and the
