@@ -3,6 +3,39 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-12 · v6.4 — The brief can't turn "reps left" into "reps done"
+
+Brief: with credits restored, the first brief read "After warm-up, if you get
+5+ clean reps, go up. Under 2 clean reps, drop the weight." The plan's rule is
+5+ clean reps LEFT. As written, every 8–10 set says go up. The guard passed it.
+
+**Status: committed, not deployed.** Today's cached brief still has the wrong
+wording until the deploy and a forced regenerate.
+
+### What changed
+- **New guard rule (reps-left-dropped):** any sentence or clause (split on
+  . ! ? and ;) that pairs a reps threshold with a go-up/go-down call must say
+  reps left, in reserve, in the tank, remaining, or short of failure.
+  Session names ("Lower Hypertrophy"), "lower with control" and "drop a set"
+  aren't load calls.
+- **The voice rewrite is guarded too.** The guard used to check only the
+  coach's draft; the shipped text is a second model's rewrite. If the rewrite
+  breaks a rule the draft kept, it gets one more try, then the draft ships.
+  The draft, the rewrite's violations, and (on fallback) the draft's banned
+  words and word count are stored with the brief, so a miss can be traced to
+  the step that made it.
+- **The prompt states the rule with "left"**, and says never "if you get 5+
+  reps".
+
+### Review
+A 2-agent review (finder + skeptic) confirmed 4 of 7 findings, all fixed: false
+alarms on session names and "drop a set"; one "left" excusing the other half
+of a semicolon sentence; the draft fallback skipping the voice gate; an arrow
+in the prompt example that the voice lint deletes.
+
+### Verified
+- 108 tests pass, 6 new, including the brief that shipped today (caught twice).
+
 ## 2026-11-12 · v6.3 — A night under 2 hours is "not tracked"
 
 Brief: Hannah's call. After the backfill, a few nights read 0.13–0.63h: scraps

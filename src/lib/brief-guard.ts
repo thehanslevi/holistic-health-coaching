@@ -94,6 +94,31 @@ export function guardBrief(text: string, context: string, readiness: string | nu
     }
   }
 
+  // The progression rule is about reps LEFT in the tank, not reps done. "If you
+  // get 5+ clean reps, go up" reads as "always go up" on an 8–10 rep set, and a
+  // brief shipped exactly that on 2026-11-12. Any sentence that pairs a
+  // reps threshold with a go-up/go-down call must say left / in reserve.
+  // Clauses split on ; as well, so one "left" can't excuse the other half of
+  // "5+ clean reps, go up; under 2 reps left, drop".
+  for (const sentence of t.split(/(?<=[.!?;])\s+/)) {
+    const threshold = /(\b\d\s*\+|\b\d\s+or\s+more|\b(?:under|fewer than|less than|below)\s+\d)\s*(?:clean\s+)?reps?\b/i.test(sentence);
+    // A load call. Not the session name ("Lower Hypertrophy", "L2 lower"),
+    // "lower with control", or the sanctioned "drop a set".
+    const call =
+      /\b(go(?:es)?\s+up|increase|bump|add|go(?:es)?\s+down|reduce|step\s+(?:up|down)|lower\s+(?:the\s+)?(?:weight|load))\b|\bdrop\b(?!\s+(?:a|one)\s+set)/i.test(
+        sentence,
+      );
+    // "reps left", "reps still left", "reps in the tank", "short of failure":
+    // reps in reserve said some way. Not any stray "left" ("left knee").
+    const inReserve =
+      /\breps?\s+(?:\w+\s+){0,2}(?:left|in reserve|in the tank|to spare|remain(?:ing)?)\b|\b(?:short|shy) of failure\b|\b(?:from|before) failure\b|\bRIR\b/i.test(
+        sentence,
+      );
+    if (threshold && call && !inReserve) {
+      v.push({ rule: "reps-left-dropped", detail: `"${sentence.slice(0, 80)}"` });
+    }
+  }
+
   // Same-day health numbers are provisional; the brief must not quote one.
   if (/\bhrv\s*(?:of|at|is|was)?\s*\d{2}\b/i.test(t)) v.push({ rule: "same-day-number", detail: "HRV figure" });
   if (/\bslept\s*\d/i.test(t) || /\b\d(\.\d)?\s*h(ours)?\s+(of\s+)?sleep\b/i.test(t)) {

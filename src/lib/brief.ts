@@ -2,7 +2,7 @@ import { runCoach } from "@/lib/coach-run";
 import { COACH_UNATTENDED_TOOLS } from "@/lib/coach-tools";
 import { supabase } from "@/lib/supabase";
 import { todayISO } from "@/lib/day";
-import { rewriteInVoice } from "@/lib/voice";
+import { lintVoice, rewriteInVoice } from "@/lib/voice";
 import { guardBrief, violationsSummary, type Violation } from "@/lib/brief-guard";
 
 /** Full weekday name for a YYYY-MM-DD date. Anchored at noon UTC so the calendar
@@ -28,7 +28,20 @@ export type BriefInputs = {
   /** What the guard caught on the first draft (empty = clean first time), and
    *  whether a second draft was needed. Kept so the eval harness can see how
    *  often the model needs correcting, per rule. */
-  guard?: { first_draft_violations: Violation[]; retried: boolean; final_violations: Violation[] };
+  guard?: {
+    first_draft_violations: Violation[];
+    retried: boolean;
+    final_violations: Violation[];
+    /** Rules the voice rewrite broke that the draft kept (after any retry). */
+    voice_violations?: Violation[];
+    voice_retried?: boolean;
+    /** The rewrite broke a rule the draft kept twice, so the draft was saved. */
+    used_draft?: boolean;
+    draft_voice_hits?: string[];
+    draft_words?: number;
+  };
+  /** The coach's own text before the voice rewrite. */
+  draft?: string;
 };
 
 export async function getOrCreateDailyBrief(forceRefresh = false): Promise<{
@@ -72,6 +85,7 @@ WHAT THE BRIEF MUST DO — give me information I'd act on, not encouragement:
 - BANNED — invented logistics. Never tell me to skip, trim, or reorder exercises "if you run out of time" or cite a session length; you don't know my schedule and the sessions are short by design. Never restate the exercise order — it's on my screen. A trim is only worth saying when my readiness check-in is Low, and then say it's because of readiness ("HRV's been low all week — RDL, lunges, hip thrust is a complete day"), not time.
 - No recap of numbers I can already see on my own screen.
 - If readiness is yellow or red, lead with the concrete change (drop a set, cap the top-end load).
+- If you state the progression rule, it is reps LEFT in the tank, never reps done: "5+ clean reps left after the warm-up, go up a little; fewer than 2 left, go down." Never "if you get 5+ reps".
 - If there's little or no recent training, don't mention it or refer to logs/data/"blank slate" — just give one concrete line for today.
 - Name the actual session (e.g. "L2 lower today", "easy Zone 2 today"), never a weekday.
 - Saturday defaults to recovery unless I've clearly chosen to train; don't assume Sunday is rest — I often resume then.
@@ -98,12 +112,44 @@ Write it again without those errors. Same brief, same constraints, corrected.`,
     });
   }
   const final = guardBrief(run.text, run.context, readiness);
-  const guard = { first_draft_violations: first, retried, final_violations: final };
 
   // Voice gate: the brief lands on her lock screen, so it's the surface where a
   // single AI-ism is most glaring. Rewrite to coach voice, holding the 40-word cap.
-  const content = await rewriteInVoice(run.text, { maxWords: 40 });
-  const inputs: BriefInputs = { generated_at: run.generated_at, model: run.model, context: run.context, lookups: run.lookups, guard };
+  // The rewrite is a second model, so it gets the same guard: if it breaks a
+  // rule the draft kept (a dropped "left", a garbled range), the draft ships.
+  const introducedBy = (text: string) =>
+    guardBrief(text, run.context, readiness).filter((x) => !final.some((y) => y.rule === x.rule));
+  let voiced = await rewriteInVoice(run.text, { maxWords: 40 });
+  let introduced = introducedBy(voiced);
+  let voiceRetried = false;
+  if (introduced.length) {
+    // One more rewrite (cheap) before giving up on the voice pass.
+    voiceRetried = true;
+    voiced = await rewriteInVoice(run.text, { maxWords: 40 });
+    introduced = introducedBy(voiced);
+  }
+  const usedDraft = introduced.length > 0;
+  const draftLint = lintVoice(run.text);
+  const content = usedDraft ? draftLint.text || run.text : voiced;
+  const guard = {
+    first_draft_violations: first,
+    retried,
+    final_violations: final,
+    voice_violations: introduced,
+    voice_retried: voiceRetried,
+    used_draft: usedDraft,
+    // What the draft would carry if it ships: banned words lintVoice can't
+    // remove, and its length against the 40-word cap.
+    ...(usedDraft ? { draft_voice_hits: draftLint.hits, draft_words: run.text.trim().split(/\s+/).length } : {}),
+  };
+  const inputs: BriefInputs = {
+    generated_at: run.generated_at,
+    model: run.model,
+    context: run.context,
+    lookups: run.lookups,
+    guard,
+    draft: run.text,
+  };
   if (content) {
     await db.from("hrl_briefs").upsert(
       {
