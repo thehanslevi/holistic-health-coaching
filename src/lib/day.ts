@@ -16,6 +16,8 @@
 // where the code runs.
 
 const TZ = process.env.ATHLETE_TZ ?? "America/New_York";
+/** The athlete's IANA timezone, for server code that needs wall-clock times. */
+export const ATHLETE_TZ = TZ;
 
 /** Today's calendar date in the athlete's timezone, as YYYY-MM-DD. */
 export function todayISO(now: Date = new Date()): string {

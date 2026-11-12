@@ -10,6 +10,7 @@ import { doseHistory } from "@/lib/plan-history";
 import { STAIRS_OPTIONS } from "@/lib/program";
 import { Button, inputClass } from "@/components/ui";
 import { useApp } from "@/components/AppShell";
+import { WATCH_STRENGTH_RE } from "@/lib/analytics";
 
 // Today's lead: the next planned workout, how long it takes, and the three
 // moves — start it, do the short version, or move it. Under it, the week
@@ -23,22 +24,15 @@ const fmtDay = (iso: string, today: string) => {
 };
 const fmtTime = (ts: string) => new Date(ts).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
-type Loose = { key: string; date: string; type: string };
-
 export default function NextWorkout() {
-  const { logs, sessions, planConfig, moves, refreshMoves, goTrain, activePhase, changes } = useApp();
+  const { logs, sessions, planConfig, moves, refreshMoves, goTrain, activePhase, changes, watch } = useApp();
   const today = todayISO();
   const [moving, setMoving] = useState(false);
   const [pickDate, setPickDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [loose, setLoose] = useState<Loose[]>([]);
-
-  useEffect(() => {
-    api<Loose[]>(`/api/workouts?since=${mondayOf(today)}`)
-      .then(setLoose)
-      .catch(() => setLoose([]));
-  }, [today, logs.length]);
+  // Watch workouts with no Volt log, this week (shared with the week card).
+  const loose = useMemo(() => watch.filter((w) => w.date >= mondayOf(today)), [watch, today]);
 
   const next = useMemo(
     () => nextWorkout({ logs, sessions, config: planConfig, moves, today, now: new Date() }),
@@ -50,7 +44,7 @@ export default function NextWorkout() {
         logs,
         config: planConfig,
         weekStart: mondayOf(today),
-        watchStrength: loose.filter((w) => /strength|functional|core/i.test(w.type)).map((w) => ({ key: w.key, date: w.date })),
+        watchStrength: loose.filter((w) => WATCH_STRENGTH_RE.test(w.type)).map((w) => ({ key: w.key, date: w.date })),
         labels: Object.fromEntries(Object.entries(sessions).map(([k, s]) => [k, s.label])),
       }),
     [logs, planConfig, loose, sessions, today],

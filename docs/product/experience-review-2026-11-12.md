@@ -2,7 +2,9 @@
 
 Question: what else would make Volt enjoyable and great to use?
 
-**Status: proposals.** Nothing here is built or decided. Decisions go in
+**Status: proposals.** Built so far: 1.1, 1.3, 1.4, 1.5, 2.2, 2.4 step 1 and
+most of 1.8, in v6.1 (committed 2026-11-12, not yet deployed; see the
+[changelog](CHANGELOG.md)). Everything else is unbuilt and undecided. Decisions go in
 [decisions.md](decisions.md) once Hannah makes them; shipped work goes in
 [CHANGELOG.md](CHANGELOG.md).
 

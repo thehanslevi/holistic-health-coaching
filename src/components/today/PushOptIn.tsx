@@ -23,6 +23,39 @@ export default function PushOptIn() {
   const [busy, setBusy] = useState(false);
   const [sub, setSub] = useState<PushSubscription | null>(null);
   const [testMsg, setTestMsg] = useState<string | null>(null);
+  // When a morning push last reached this device. "On" alone only means the
+  // browser holds a subscription; it said "on" through 46 silent days.
+  // stale: more than 36h since the last morning push (or none ever arrived).
+  const [delivery, setDelivery] = useState<{ lastArrived: string | null; stale: boolean } | null>(null);
+  useEffect(() => {
+    if (!sub) return;
+    apiRaw(`/api/push/subscribe?endpoint=${encodeURIComponent(sub.endpoint)}`)
+      .then((r) => r.json())
+      .then((d: { known: boolean; last_success_at: string | null; created_at: string | null }) => {
+        // The phone holds a subscription the server lost (pruned, or a failed
+        // save): register it again, so mornings can reach it.
+        if (!d.known) {
+          apiRaw("/api/push/subscribe", { method: "POST", body: JSON.stringify({ subscription: sub.toJSON() }) }).catch(() => {});
+        }
+        const day = 36 * 3_600_000;
+        const now = Date.now();
+        // A brand-new subscription hasn't had a morning yet: nothing to flag.
+        const fresh = !d.last_success_at && d.created_at != null && now - Date.parse(d.created_at) < day;
+        const stale = !fresh && (!d.last_success_at || now - Date.parse(d.last_success_at) > day);
+        setDelivery({ lastArrived: d.last_success_at, stale });
+      })
+      .catch(() => setDelivery(null));
+  }, [sub]);
+  const stale = delivery?.stale ?? false;
+  const lastArrived = delivery?.lastArrived ?? null;
+  // The cron fires at 12:00 UTC: 7 AM Eastern in winter, 8 AM in summer.
+  // (The strip only renders after the client has checked the subscription, so
+  // this reads the device's clock, never the server's.)
+  const [sendHour] = useState(() => {
+    const d = new Date();
+    d.setUTCHours(12, 0, 0, 0);
+    return d.toLocaleTimeString("en-US", { hour: "numeric" });
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -86,7 +119,7 @@ export default function PushOptIn() {
       await sub?.unsubscribe();
       await apiRaw("/api/push/subscribe", {
         method: "DELETE",
-        body: JSON.stringify({ endpoint }),
+        body: JSON.stringify(endpoint ? { endpoint } : { all: true }),
       });
       setSub(null);
       setState("off");
@@ -100,8 +133,19 @@ export default function PushOptIn() {
   const sendTest = async () => {
     setTestMsg("Sending…");
     try {
-      await apiRaw("/api/push/send?test=1");
-      setTestMsg("Sent — check your lock screen.");
+      if (!sub) throw new Error("no subscription");
+      const res = await apiRaw("/api/push/subscribe", {
+        method: "POST",
+        body: JSON.stringify({ test: true, endpoint: sub.endpoint }),
+      });
+      const r = (await res.json()) as { sent?: number; total?: number };
+      setTestMsg(
+        r.sent
+          ? "Sent — check your lock screen."
+          : r.total
+            ? "The push service refused it."
+            : "This phone isn't registered. Reopen the app.",
+      );
     } catch {
       setTestMsg("Couldn't send. Try again.");
     }
@@ -131,11 +175,17 @@ export default function PushOptIn() {
     return (
       <div className="mt-5 border border-line bg-surface px-3.5 py-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="w-[7px] h-[7px] bg-accent rounded-full shrink-0" />
+          <span className={`w-[7px] h-[7px] rounded-full shrink-0 ${stale ? "bg-hold" : "bg-accent"}`} />
           <span className="display text-[12.5px] tracking-[0.1em] text-ink truncate">
-            Morning coach on
+            Morning push on
           </span>
-          <span className="label !text-[10px] shrink-0">· 8 AM</span>
+          {stale ? (
+            <span className="label !text-[10px] !text-hold shrink-0">
+              · {lastArrived ? `last arrived ${new Date(lastArrived).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "nothing arrived yet"}
+            </span>
+          ) : (
+            <span className="label !text-[10px] shrink-0">· {sendHour}</span>
+          )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {testMsg ? (

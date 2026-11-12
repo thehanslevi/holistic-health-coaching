@@ -14,6 +14,7 @@ import type { LogRow, Phase, ProgramOverride, SessionMode } from "@/lib/types";
 import { planConfigOf, type PlanConfig } from "@/lib/plan";
 import type { ScheduleMove } from "@/lib/schedule";
 import type { ProgramChangeLite } from "@/lib/plan-history";
+import type { WatchWorkout } from "@/lib/analytics";
 import TodayView from "@/components/today/TodayView";
 import TrainView from "@/components/train/TrainView";
 import ProgressView from "@/components/progress/ProgressView";
@@ -61,6 +62,9 @@ type AppContextValue = {
   /** Program-change audit (for the decision's dose history). */
   changes: ProgramChangeLite[];
   refreshChanges: () => Promise<void>;
+  /** Watch workouts with no Volt log behind them, last year. Counted wherever
+   *  the week is counted, so a week the Watch recorded never reads empty. */
+  watch: WatchWorkout[];
 };
 
 export type TrainIntent =
@@ -119,6 +123,7 @@ export default function AppShell() {
   const [activePhase, setActivePhase] = useState<Phase | null>(null);
   const [moves, setMoves] = useState<ScheduleMove[]>([]);
   const [changes, setChanges] = useState<ProgramChangeLite[]>([]);
+  const [watch, setWatch] = useState<WatchWorkout[]>([]);
   const planConfig = useMemo(
     () => planConfigOf(activePhase?.config ?? null, activePhase?.phase_number),
     [activePhase?.config, activePhase?.phase_number],
@@ -156,8 +161,21 @@ export default function AppShell() {
     };
   }, []);
 
+  const refreshWatch = useCallback(async () => {
+    const since = new Date();
+    since.setFullYear(since.getFullYear() - 1);
+    try {
+      setWatch(await api<WatchWorkout[]>(`/api/workouts?since=${since.toISOString().slice(0, 10)}`));
+    } catch {
+      /* counts fall back to Volt logs only */
+    }
+  }, []);
+
+  // Logs and Watch workouts refresh together: an import or a save can change
+  // which Watch workouts are still unlinked.
   const refreshLogs = useCallback(async () => {
     setLogsLoading(true);
+    void refreshWatch();
     try {
       const rows = await api<LogRow[]>("/api/logs");
       setLogs(rows);
@@ -166,7 +184,7 @@ export default function AppShell() {
     } finally {
       setLogsLoading(false);
     }
-  }, []);
+  }, [refreshWatch]);
 
   const refreshOverrides = useCallback(async () => {
     try {
@@ -200,6 +218,7 @@ export default function AppShell() {
       /* decision falls back to "no dose change recorded" */
     }
   }, []);
+
 
   useEffect(() => {
     refreshLogs();
@@ -273,8 +292,9 @@ export default function AppShell() {
       refreshMoves,
       changes,
       refreshChanges,
+      watch,
     }),
-    [tab, coachDraft, trainIntent, logs, logsLoading, refreshLogs, refreshOverrides, overrides, activePhase, refreshPhase, sessions, planConfig, moves, refreshMoves, changes, refreshChanges],
+    [tab, coachDraft, trainIntent, logs, logsLoading, refreshLogs, refreshOverrides, overrides, activePhase, refreshPhase, sessions, planConfig, moves, refreshMoves, changes, refreshChanges, watch],
   );
 
   return (

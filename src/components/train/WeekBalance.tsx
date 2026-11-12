@@ -15,17 +15,17 @@ import HistoryOverlay from "@/components/today/HistoryOverlay";
 type Row = { label: string; done: number; target: number };
 
 export default function WeekBalance() {
-  const { logs, planConfig, sessions, moves } = useApp();
+  const { logs, planConfig, sessions, moves, watch } = useApp();
   const [offset, setOffset] = useState(0); // 0 = this week, negative = back
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  const mix = weekMix(logs, weekMonday(offset));
+  const mix = weekMix(logs, weekMonday(offset), new Date(), watch);
   const isCurrent = offset === 0;
 
   // NEXT is forward-looking — compute it from the current week only, blending the
   // rolling rotation (which session is next) with this week's actual counts.
   const rolling = computeCycle(logs);
-  const cur = isCurrent ? mix : weekMix(logs, weekMonday(0));
+  const cur = isCurrent ? mix : weekMix(logs, weekMonday(0), new Date(), watch);
   const next = isCurrent
     ? nextWorkout({ logs, sessions, config: planConfig, moves, today: todayISO() })
     : null;
@@ -42,13 +42,16 @@ export default function WeekBalance() {
         next
           ? { label: next.label, home: planConfig.homeSession ? sessions[planConfig.homeSession]?.label : null }
           : undefined,
+        planConfig.schedule.minHoursBetween,
       )
     : null;
 
   const rows: Row[] = [
     { label: "Strength", done: mix.strengthDone, target: planConfig.schedule.strengthPerWeek },
     { label: "Aerobic", done: mix.aerobicDone, target: ROLLING_TARGETS.zone2Max },
-    { label: "Rest", done: mix.restDays, target: ROLLING_TARGETS.recovery },
+    // Rest is a floor (at least one recovery day), so it fills to the target
+    // and stops: extra rest days aren't a score to beat.
+    { label: "Rest", done: Math.min(mix.restDays, ROLLING_TARGETS.recovery), target: ROLLING_TARGETS.recovery },
   ];
 
   return (
@@ -76,7 +79,9 @@ export default function WeekBalance() {
                 ›
               </button>
             </div>
-            <span className="num text-[11px] text-faint">{mix.activeDays} of 7 days</span>
+            <span className="num text-[11px] text-faint">
+              {isCurrent ? `moved ${mix.activeDays} day${mix.activeDays === 1 ? "" : "s"} so far` : `moved ${mix.activeDays} of 7 days`}
+            </span>
           </div>
 
           <div className="flex flex-col gap-3">

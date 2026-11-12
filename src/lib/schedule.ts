@@ -56,16 +56,47 @@ export function isStrengthLog(r: LogRow): boolean {
   return isSessionLog(r) && STRENGTH_SESSION_KEYS.includes(r.data.sessionKey as SessionKey);
 }
 
+// ─── Wall-clock time in a named zone ─────────────────────────────────────────
+// The phone runs this in Hannah's own timezone, where local getters are right.
+// The server (Vercel) runs in UTC, so the morning push passes her zone: without
+// it, a Tuesday-evening session's 48h window opened on the wrong calendar day.
+
+/** The instant when the wall clock reads hh:00 on dateISO (in `zone`, else locally). */
+function wallInstant(dateISO: string, hh: number, zone?: string): Date {
+  if (!zone) return new Date(`${dateISO}T${String(hh).padStart(2, "0")}:00:00`);
+  const [y, m, d] = dateISO.split("-").map(Number);
+  const guess = Date.UTC(y, m - 1, d, hh);
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date(guess));
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  const shown = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  return new Date(guess - (shown - guess));
+}
+
+/** The calendar date of an instant (in `zone`, else locally). */
+function dateOf(d: Date, zone?: string): string {
+  if (!zone) return iso(d);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
 /** Roughly when a strength session started: its save time minus its length
  *  (or the evening of its date when it was logged later). Errs late = more rest. */
-function startOf(r: LogRow): Date {
+function startOf(r: LogRow, zone?: string): Date {
   const created = new Date(r.created_at);
-  const filed = new Date(`${r.logged_at}T00:00:00`).getTime();
+  const filed = wallInstant(r.logged_at, 0, zone).getTime();
   if (created.getTime() >= filed - 6 * 3_600_000 && created.getTime() <= filed + 32 * 3_600_000) {
     const mins = Number((r.data as { durationMin?: number }).durationMin) || 45;
     return new Date(created.getTime() - mins * 60_000);
   }
-  return new Date(`${r.logged_at}T20:00:00`);
+  return wallInstant(r.logged_at, 20, zone);
 }
 
 export function nextWorkout(input: {
@@ -75,9 +106,12 @@ export function nextWorkout(input: {
   moves?: ScheduleMove[];
   today: string;
   now?: Date;
+  /** IANA zone for calendar dates and wall times. Omit on the phone (local is
+   *  right there); pass the athlete's zone on the server. */
+  zone?: string;
 }): NextWorkout {
   const config = input.config ?? defaultPlanConfig();
-  const now = input.now ?? new Date(`${input.today}T08:00:00`);
+  const now = input.now ?? wallInstant(input.today, 8, input.zone);
   // Next in the rotation after the last full workout of it she did.
   const seq = config.sequence.length ? config.sequence : [config.fullSession];
   const lastInSeq = [...input.logs]
@@ -103,8 +137,8 @@ export function nextWorkout(input: {
   let date = input.today;
   let why: NextWorkout["why"] = "today";
   if (last) {
-    opensAt = new Date(startOf(last).getTime() + config.schedule.minHoursBetween * 3_600_000);
-    const openDay = iso(opensAt);
+    opensAt = new Date(startOf(last, input.zone).getTime() + config.schedule.minHoursBetween * 3_600_000);
+    const openDay = dateOf(opensAt, input.zone);
     if (openDay > date) {
       date = openDay;
       why = "spacing";

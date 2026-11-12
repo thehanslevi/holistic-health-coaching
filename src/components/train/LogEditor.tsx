@@ -116,14 +116,18 @@ function SessionEditor({
     [row.data, sessions],
   );
   const nameOf = (exId: string) => names[exId] ?? exId;
+  // Warm-up sets (_w) sit with their lift as W1, W2, ahead of the working sets.
+  // Grouping only _s keys made each lift's warm-ups a fake exercise of "Set NaN".
   const groups = useMemo(() => {
-    const g: Record<string, { n: string; key: string }[]> = {};
+    const g: Record<string, { label: string; order: number; key: string }[]> = {};
     for (const key of Object.keys(data.sets)) {
-      const m = key.match(/^(.*)_s(\d+)$/);
+      const m = key.match(/^(.*)_([sw])(\d+)$/);
       const exId = m ? m[1] : key;
-      (g[exId] ??= []).push({ n: m ? m[2] : "?", key });
+      const n = m ? Number(m[3]) : 0;
+      const warm = m?.[2] === "w";
+      (g[exId] ??= []).push({ label: m ? `${warm ? "W" : "Set "}${n + 1}` : "Set", order: (warm ? 0 : 1000) + n, key });
     }
-    for (const k in g) g[k].sort((a, b) => Number(a.n) - Number(b.n));
+    for (const k in g) g[k].sort((a, b) => a.order - b.order);
     return g;
   }, [data.sets]);
 
@@ -151,11 +155,11 @@ function SessionEditor({
         <div key={exId} className="border-t border-line pt-2">
           <div className="text-[12px] font-semibold text-ink mb-1.5">{nameOf(exId)}</div>
           <div className="space-y-1.5">
-            {sets.map(({ n, key }) => {
+            {sets.map(({ label, key }) => {
               const entry = data.sets[key];
               return (
                 <div key={key} className="flex items-center gap-2">
-                  <span className="label w-10 shrink-0">Set {Number(n) + 1}</span>
+                  <span className="label w-10 shrink-0">{label}</span>
                   {entry.duration !== undefined ? (
                     <input className={`${editInput} flex-1`} placeholder="duration" value={entry.duration ?? ""} onChange={(e) => setSetField(key, "duration", e.target.value)} />
                   ) : (

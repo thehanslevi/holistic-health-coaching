@@ -2,6 +2,23 @@
 
 Decisions that shape the product, with the reason. Newest first.
 
+## 2026-11-12 (v6.1)
+
+- **The morning push never waits on the coach.** It is built from the plan and
+  any due check; the coach's brief is added when the model answers. A coach
+  outage can't silence the morning again.
+- **A planned value is never a performed set.** Only ticked sets are saved. The
+  "not ticked" question counts only rows Hannah changed herself, never the
+  app's prefill.
+- **A confirmed target leads.** When a lift's plan target changed since it was
+  last done, the logger opens at the new target, up or down.
+- **The Watch counts in the week.** Unlinked Watch workouts count wherever the
+  week is counted. Strength: once a day, and not on a day with a Volt lift log.
+  A Watch run or ride on a day the same kind was logged in Volt is the same
+  workout.
+- **Reps left is asked per lift, at the last set.** "Not sure" stays unrecorded,
+  and the lift then holds, as before.
+
 ## 2026-11-10 (v6.0)
 
 - **Phase 6 is a new plan, not an edit of the restart.** The restart is archived

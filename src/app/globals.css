@@ -128,8 +128,13 @@ textarea::placeholder {
     transform: translateY(0);
   }
 }
+/* Fill "backwards", not "both": a held end frame keeps a transform on the
+   element, which makes it the containing block for its position:fixed
+   children. The rest timer and the reps-left ask were pinned to the bottom of
+   a long lift page instead of the screen. With no forward fill the element
+   drops back to no transform the moment the animation ends. */
 .fade-up {
-  animation: fade-up 0.22s ease both;
+  animation: fade-up 0.22s ease backwards;
 }
 
 @keyframes pulse-dot {

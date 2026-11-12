@@ -10,6 +10,7 @@ import {
 import type { ProgramSessions } from "@/lib/program-resolve";
 import { EXERCISE_ARCHIVE, humanizeId } from "@/lib/exercise-archive";
 import { isRunLog, isSessionLog, isXtrainLog, type LogRow } from "@/lib/types";
+import { isWatchOnlyStrength } from "@/lib/format";
 
 // All series are derived client-side from the shared logs cache.
 
@@ -616,8 +617,22 @@ export function weekLabel(weekStart: string, now: Date = new Date()): string {
   return `${left}–${right}`;
 }
 
-/** Strength/aerobic/rest mix for one Monday–Sunday week. */
-export function weekMix(logs: LogRow[], weekStart: string, now: Date = new Date()): WeekMix {
+/** A Watch workout with no Volt log behind it (from /api/workouts). */
+export type WatchWorkout = { key: string; date: string; type: string; minutes?: number };
+
+/** Watch strength: counts once a day unless a Volt lift log exists that day. */
+export const WATCH_STRENGTH_RE = /strength|functional|core/i;
+const WATCH_RUN_RE = /run/i;
+const WATCH_AEROBIC_RE = /walk|cycl|bik|swim|row|ellip|hik|stair|cardio|dance/i;
+
+/** Strength/aerobic/rest mix for one Monday–Sunday week. Watch workouts with no
+ *  Volt log count too: a week the Watch recorded is not an empty week. */
+export function weekMix(
+  logs: LogRow[],
+  weekStart: string,
+  now: Date = new Date(),
+  watch: WatchWorkout[] = [],
+): WeekMix {
   const days: string[] = [];
   const start = new Date(weekStart + "T12:00:00");
   for (let i = 0; i < 7; i++) {
@@ -641,7 +656,37 @@ export function weekMix(logs: LogRow[], weekStart: string, now: Date = new Date(
     }
   }
 
-  const active = new Set(inWeek.map((l) => l.logged_at));
+  // Watch-only work. Strength follows the weekly-floor rule: once per day, and
+  // not at all on a day that already has a Volt lift log (same workout).
+  const watchInWeek = watch.filter((w) => days.includes(w.date));
+  const liftDays = new Set(
+    inWeek.filter((r) => isSessionLog(r) && STRENGTH_KEYS.has(r.data.sessionKey as SessionKey)).map((r) => r.logged_at),
+  );
+  // Watch strength from both paths: unlinked Watch workouts, and the
+  // "Watch-only strength" logs a Health import writes (the weekly floor counts
+  // those too). Once per day, never on a day with a Volt lift log.
+  const watchLiftDays = new Set(
+    [
+      ...watchInWeek.filter((w) => WATCH_STRENGTH_RE.test(w.type)).map((w) => w.date),
+      ...inWeek.filter((r) => isXtrainLog(r) && isWatchOnlyStrength(r.data)).map((r) => r.logged_at),
+    ].filter((d) => !liftDays.has(d)),
+  );
+  strengthDone += watchLiftDays.size;
+  // A Watch run or ride on a day she also logged one in Volt is that same
+  // workout: don't count it twice.
+  const runDays = new Set(inWeek.filter(isRunLog).map((r) => r.logged_at));
+  const aerobicDays = new Set(
+    inWeek.filter((r) => isXtrainLog(r) && AEROBIC_RE.test(r.data.modality)).map((r) => r.logged_at),
+  );
+  for (const w of watchInWeek) {
+    if (WATCH_RUN_RE.test(w.type)) {
+      if (!runDays.has(w.date)) runsDone += 1;
+    } else if (WATCH_AEROBIC_RE.test(w.type)) {
+      if (!aerobicDays.has(w.date)) zone2Done += 1;
+    }
+  }
+
+  const active = new Set([...inWeek.map((l) => l.logged_at), ...watchInWeek.map((w) => w.date)]);
   const hits = days.map((d) => active.has(d));
   // Rest = days already finished this week with nothing logged. Today is still in
   // progress, so it doesn't count as a rest day yet (a past week counts all 7).
@@ -666,16 +711,17 @@ export function weekMix(logs: LogRow[], weekStart: string, now: Date = new Date(
 }
 
 /** Every week from the earliest log to now, newest first — for the history list. */
-export function listWeekSummaries(logs: LogRow[], now: Date = new Date()): WeekMix[] {
+export function listWeekSummaries(logs: LogRow[], now: Date = new Date(), watch: WatchWorkout[] = []): WeekMix[] {
   const current = weekMonday(0, now);
-  if (logs.length === 0) return [weekMix(logs, current, now)];
-  const earliest = logs.reduce((m, l) => (l.logged_at < m ? l.logged_at : m), logs[0].logged_at);
+  const dates = [...logs.map((l) => l.logged_at), ...watch.map((w) => w.date)];
+  if (dates.length === 0) return [weekMix(logs, current, now, watch)];
+  const earliest = dates.reduce((m, d) => (d < m ? d : m), dates[0]);
   const earliestMon = weekOf(earliest);
   const out: WeekMix[] = [];
   let cursor = current;
   // Guard against a bad date sending this unbounded.
   for (let i = 0; i < 520 && cursor >= earliestMon; i++) {
-    out.push(weekMix(logs, cursor, now));
+    out.push(weekMix(logs, cursor, now, watch));
     const d = new Date(cursor + "T12:00:00");
     d.setDate(d.getDate() - 7);
     cursor = isoLocal(d);
@@ -688,14 +734,20 @@ export function listWeekSummaries(logs: LogRow[], now: Date = new Date()): WeekM
  * guilt-free momentum stat — a rolling count that reflects how much she's been
  * moving without any streak to "break." Local dates, matching logged_at.
  */
-export function activeDaysInWindow(logs: LogRow[], days: number, now: Date = new Date()): number {
+export function activeDaysInWindow(
+  logs: LogRow[],
+  days: number,
+  now: Date = new Date(),
+  /** Other days with activity on record (Watch workouts with no log). */
+  extraDates: string[] = [],
+): number {
   const start = new Date(now);
   start.setDate(start.getDate() - (days - 1));
   const startIso = isoLocal(start);
   const todayIso = isoLocal(now);
   const seen = new Set<string>();
-  for (const r of logs) {
-    if (r.logged_at >= startIso && r.logged_at <= todayIso) seen.add(r.logged_at);
+  for (const d of [...logs.map((r) => r.logged_at), ...extraDates]) {
+    if (d >= startIso && d <= todayIso) seen.add(d);
   }
   return seen.size;
 }
@@ -711,6 +763,8 @@ export function nextMove(
   now: Date = new Date(),
   /** The plan's next workout and home fallback, by name. */
   next?: { label: string; home?: string | null },
+  /** Hours required between strength sessions. */
+  minHours = 48,
 ): NextMove {
   // Only nudge a run when the phase actually programs one. In the strength
   // restart runs are paused, so the app must not suggest one.
@@ -720,12 +774,32 @@ export function nextMove(
       text: "No run yet this week. An easy 2 is the one thing that grows your aerobic base and run durability.",
     };
   }
-  if (c.strengthDone < c.strengthTarget) {
-    const gap = c.strengthTarget - c.strengthDone;
-    if (!c.strengthSpacingOk && c.nextStrengthAt) {
+  // Ask only for what the spacing rule can still fit before Sunday ends: a
+  // Saturday nudge for two sessions 48h apart can't be met. The spacing is the
+  // plan's, measured from the last session's start.
+  const weekEnd = new Date(now);
+  weekEnd.setDate(weekEnd.getDate() + ((7 - weekEnd.getDay()) % 7));
+  weekEnd.setHours(23, 59, 59, 999);
+  const opensAt = c.lastStrengthAt && minHours > 0 ? new Date(Date.parse(c.lastStrengthAt) + minHours * 3_600_000) : null;
+  const spacingOk = !opensAt || opensAt.getTime() <= now.getTime();
+  const from = spacingOk ? now : opensAt!;
+  const fits =
+    minHours <= 0
+      ? c.strengthTarget
+      : from.getTime() > weekEnd.getTime()
+        ? 0
+        : 1 + Math.floor((weekEnd.getTime() - from.getTime()) / (minHours * 3_600_000));
+  // Nothing more fits this week: skip the lift nudge, but an easy aerobic day
+  // may still be what the week is missing.
+  if (c.strengthDone < c.strengthTarget && fits > 0) {
+    const want = c.strengthTarget - c.strengthDone;
+    const gap = Math.min(want, fits);
+    const count = `${gap} more strength session${gap === 1 ? "" : "s"}`;
+    const fitWord = gap < want ? ` still ${gap === 1 ? "fits" : "fit"}` : "";
+    if (!spacingOk && opensAt) {
       return {
         tag: "lift",
-        text: `${gap} more strength session${gap === 1 ? "" : "s"} this week. The next one opens ${formatOpensAt(c.nextStrengthAt, now)}, 48 hours after the last.`,
+        text: `${count}${fitWord} this week. The next one opens ${formatOpensAt(opensAt.toISOString(), now)}, ${minHours} hours after the last.`,
       };
     }
     const where = next
@@ -733,7 +807,7 @@ export function nextMove(
       : `${c.nextStrength} is next in the rotation`;
     return {
       tag: "lift",
-      text: `${gap} more strength session${gap === 1 ? "" : "s"} rounds out your week — ${where}.`,
+      text: gap < want ? `${count}${fitWord} this week: ${where}.` : `${count} ${gap === 1 ? "rounds" : "round"} out your week: ${where}.`,
     };
   }
   if (c.aerobicDone < c.zone2Min) {

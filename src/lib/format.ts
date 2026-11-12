@@ -106,7 +106,16 @@ function formatSessionLog(data: SessionLogData, sessions: ProgramSessions = SESS
     }
     const warm = ex.warmups.length ? `warm-up ${ex.warmups.map((w) => `W${w.n}: ${w.text}`).join(", ")} | ` : "";
     const done = warm + (ex.sets.length ? ex.sets.map((st) => `Set ${st.n}${st.extra ? " (extra)" : ""}: ${st.text}`).join(" | ") : "no working sets");
-    lines.push(`${head}: ${done}${planned ? `  ‹planned ${planned}›` : ""}`);
+    // Reps left on the last working set, per lift: what decides its next
+    // weight. Unanswered on a loaded lift says so rather than vanishing.
+    const loaded = ex.record && ["external", "assistance"].includes(ex.record.loadType ?? "external");
+    const rir =
+      ex.record?.rir != null
+        ? ` · reps left on last set: ${rirLabel(ex.record.rir)}`
+        : loaded && ex.sets.length
+          ? " · reps left: not recorded"
+          : "";
+    lines.push(`${head}: ${done}${rir}${planned ? `  ‹planned ${planned}›` : ""}`);
   }
   lines.push("---");
   if (data.cooldownCount)

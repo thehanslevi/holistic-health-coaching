@@ -45,6 +45,7 @@ export type PrescriptionSource =
   | "target" // fell back to the programmed target
   | "reduced-for-reps" // prior load was for lower reps than this session asks
   | "reduced-for-readiness" // trimmed because she's arriving yellow
+  | "plan-target" // the plan's target changed since that session: it leads
   | "none"; // deliberately blank
 
 export type Prescription = {
@@ -127,8 +128,14 @@ export function prescribeSet(input: {
   exercise: PrescribedExercise;
   previous?: LoggedSet;
   readiness?: ReadinessLevel | null;
+  /**
+   * The plan's target for this lift is different from the one that session was
+   * planned against: she confirmed a step (up or down) or edited the plan since.
+   * The new target is the starting point; the old load is history.
+   */
+  targetChanged?: boolean;
 }): Prescription {
-  const { exercise, previous, readiness } = input;
+  const { exercise, previous, readiness, targetChanged } = input;
   const weighted = exercise.weighted !== false;
 
   // Durational work carries no load risk — carry the time, drop any load on a
@@ -173,6 +180,15 @@ export function prescribeSet(input: {
   const targetWeight = parseTargetWeight(exercise.target);
   const prevWeight = num(previous?.weight);
   const prevReps = num(previous?.reps);
+
+  // A confirmed change wins over the last load, in either direction. Without
+  // this the header showed the new target while the rows reopened at the old
+  // weight, and a confirmed step down came back pre-loaded heavier.
+  if (targetChanged && targetWeight != null) {
+    const w = readiness === "yellow" ? roundDown(targetWeight * 0.9) : targetWeight;
+    if (w <= 0) return { source: "none" };
+    return { weight: fmt(w), source: readiness === "yellow" ? "reduced-for-readiness" : "plan-target" };
+  }
 
   // No usable history → the programmed target, which is the coach's own
   // conservative number. No target → blank.

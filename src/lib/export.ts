@@ -197,6 +197,8 @@ export function logsToCSV(logs: LogRow[], program: ProgramSessions): string {
           equipment: ex.record?.equipment ?? "",
           load_basis: ex.record?.loadBasis ?? "",
           substituted_for: ex.substitutedFor?.name ?? "",
+          // Per lift since 2026-11-12; older logs kept one answer per session.
+          last_set_rir: ex.record?.rir ?? log.data.lastSetRIR ?? "",
         };
         if (ex.skipped) {
           rows.push({ ...exBase, skipped: ex.skipReason ? `yes: ${ex.skipReason}` : "yes" });

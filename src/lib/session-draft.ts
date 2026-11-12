@@ -1,4 +1,4 @@
-import type { SessionLogData } from "@/lib/types";
+import type { SessionLogData, SessionMode } from "@/lib/types";
 
 // In-progress guided session, kept in localStorage so backgrounding the PWA
 // (which iOS may reload from scratch) doesn't wipe already-logged sets. Cleared
@@ -12,9 +12,19 @@ const DRAFT_MAX_AGE = 48 * 3600 * 1000;
 
 export type SessionDraft = {
   sessionKey: string;
+  /** Full, short (core only) or home. A resumed session keeps the mode it was
+   *  started in, so a Core-only day can't come back and save as a full one. */
+  mode?: SessionMode;
   stage: { name: string; idx?: number };
   log: SessionLogData;
   doneSets: Record<string, boolean>;
+  /** Set rows she changed herself (as opposed to the app's prefill). */
+  touched?: Record<string, boolean>;
+  /** When Begin was pressed, so the auto-filled duration survives a reload. */
+  startedAt?: number | null;
+  /** A rest countdown that was still running when the page went away. */
+  restEndsAt?: number | null;
+  restLabel?: string | null;
   savedAt: number;
 };
 

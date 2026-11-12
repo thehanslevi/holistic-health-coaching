@@ -59,16 +59,6 @@ const RPE_OPTIONS = [
   { value: 10, label: "max / failed" },
 ] as const;
 
-// Reps left on the last hard set. -1 is the one that blocks progression.
-const RIR_OPTIONS = [
-  { value: 4, label: "4+" },
-  { value: 3, label: "3" },
-  { value: 2, label: "2" },
-  { value: 1, label: "1" },
-  { value: 0, label: "0" },
-  { value: -1, label: "form broke" },
-] as const;
-
 // Parse a spoken set like "70 for 8", "8 reps at 70 pounds", "12 reps" into
 // weight/reps. Keyword anchors win; otherwise the larger number is the weight.
 function parseSetSpeech(text: string): { reps?: string; weight?: string } {
@@ -146,6 +136,38 @@ function RestTimer({
         <span className="display text-[12px] tracking-[0.1em] opacity-70">Tap to skip</span>
       </div>
     </button>
+  );
+}
+
+// ─── Reps-left ask (after the last working set of a loaded lift) ─────────────
+// What decides every weight change, asked at the moment it's known, under the
+// thumb. "Not sure" leaves it unrecorded: missing stays missing, and the lift
+// then holds.
+
+function RirSheet({ name, onPick, onSkip }: { name: string; onPick: (v: number) => void; onSkip: () => void }) {
+  return (
+    <div className="fixed bottom-0 inset-x-0 z-50" role="dialog" aria-label={`Clean reps left on the last set of ${name}`}>
+      <div className="max-w-[520px] mx-auto bg-surface border-t-2 border-accent px-4 pt-3.5 pb-[calc(0.9rem+env(safe-area-inset-bottom))]">
+        <div className="display text-[15px] tracking-[0.06em] text-ink">Clean reps left on that last set?</div>
+        <div className="grid grid-cols-7 gap-1.5 mt-3">
+          {[5, 4, 3, 2, 1, 0, -1].map((v) => (
+            <button
+              key={v}
+              onClick={() => onPick(v)}
+              className="stat-num h-14 text-[22px] border border-line-strong text-ink cursor-pointer hover:border-accent active:bg-accent active:text-accent-ink"
+            >
+              {v === 5 ? "5+" : v === -1 ? "✗" : v}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center justify-between mt-2.5">
+          <span className="text-[11px] text-faint">✗ = form broke</span>
+          <button onClick={onSkip} className="display text-[12px] tracking-[0.08em] text-muted hover:text-ink cursor-pointer px-1 py-1">
+            Not sure
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -364,7 +386,27 @@ export default function SessionLogger({
   // Resolved, not the code template — this is the workout she actually does, so
   // it has to reflect anything the coach swapped, added, or dropped.
   const { logs, addLog, askCoach, overrides, sessions, activePhase, planConfig } = useApp();
-  const mode: SessionMode = modeProp ?? (sessionKey === "H1" ? "home" : sessionKey === "S1" ? "short" : "full");
+  // A draft in progress for this session keeps the mode it was started in,
+  // however the logger was reopened (Resume, Start, the calendar).
+  const [draft] = useState(() => {
+    const d = readSessionDraft();
+    if (!d || d.sessionKey !== sessionKey) return null;
+    // She picked a different mode and nothing in the old draft was ticked:
+    // start fresh in the mode she picked rather than reopen the old one.
+    const ticked = Object.values(d.doneSets ?? {}).some(Boolean);
+    if (modeProp && d.mode && d.mode !== modeProp && !ticked) return null;
+    return d;
+  });
+  const draftMode = draft?.mode;
+  // An unfinished workout of a DIFFERENT session: starting this one replaces it.
+  const [otherDraft] = useState(() => {
+    const d = readSessionDraft();
+    if (!d || d.sessionKey === sessionKey) return null;
+    const sets = Object.values(d.doneSets ?? {}).filter(Boolean).length;
+    return sets ? { sessionKey: d.sessionKey, sets } : null;
+  });
+  const mode: SessionMode =
+    draftMode ?? modeProp ?? (sessionKey === "H1" ? "home" : sessionKey === "S1" ? "short" : "full");
   // The short version of a rotation workout is its core (Tier A) lifts only;
   // the optional ones aren't offered. Everything below reads this session.
   const coreOnly = mode === "short" && !planConfig.shortSession && planConfig.shortCoreOnly && sessionKey !== "S1";
@@ -480,7 +522,12 @@ export default function SessionLogger({
   // came from the old v1 import (hence the 1- and 2-minute "sessions").
   const startedAtRef = useRef<number | null>(null);
   const [doneSets, setDoneSets] = useState<Record<string, boolean>>({});
+  // Rows she changed herself. The unticked-sets ask only counts these: the
+  // app's own prefill (the plan, last time's load) is never a set she did.
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [restEndsAt, setRestEndsAt] = useState<number | null>(null);
+  /** The prescribed rest range shown on the timer, e.g. "2–3 min". */
+  const [restLabel, setRestLabel] = useState<string | null>(null);
   const [showPt, setShowPt] = useState(false);
   const [showNote, setShowNote] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -505,11 +552,17 @@ export default function SessionLogger({
 
   // Restore an in-progress draft for this session (survives an app reload).
   useEffect(() => {
-    const d = readSessionDraft();
-    if (d && d.sessionKey === sessionKey) {
+    const d = draft;
+    if (d) {
       setLog(d.log);
       setDoneSets(d.doneSets ?? {});
+      setTouched(d.touched ?? {});
       setStage(d.stage as Stage);
+      if (d.startedAt) startedAtRef.current = d.startedAt;
+      if (d.restEndsAt && d.restEndsAt > Date.now()) {
+        setRestEndsAt(d.restEndsAt);
+        setRestLabel(d.restLabel ?? null);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -517,9 +570,19 @@ export default function SessionLogger({
   // Persist the draft while actively logging.
   useEffect(() => {
     if (stage.name === "exercise" || stage.name === "finish") {
-      writeSessionDraft({ sessionKey, stage, log, doneSets });
+      writeSessionDraft({
+        sessionKey,
+        mode,
+        stage,
+        log,
+        doneSets,
+        touched,
+        startedAt: startedAtRef.current,
+        restEndsAt,
+        restLabel,
+      });
     }
-  }, [stage, log, doneSets, sessionKey]);
+  }, [stage, log, doneSets, touched, sessionKey, mode, restEndsAt, restLabel]);
 
   // Voice cues (built-in speech), remembered across sessions.
   const [voiceOn, setVoiceOn] = useState(false);
@@ -556,8 +619,10 @@ export default function SessionLogger({
   const setField = <K extends keyof SessionLogData>(field: K, val: SessionLogData[K]) =>
     setLog((l) => ({ ...l, [field]: val }));
 
-  const setEntry = (key: string, v: SetEntry) =>
+  const setEntry = (key: string, v: SetEntry) => {
     setLog((l) => ({ ...l, sets: { ...l.sets, [key]: v } }));
+    setTouched((t) => (t[key] ? t : { ...t, [key]: true }));
+  };
 
   // Prefill: last session's numbers are the starting point — but only where the
   // prior effort actually matches what THIS session prescribes. A strength load
@@ -577,10 +642,17 @@ export default function SessionLogger({
           const existing = l.sets[key];
           if (existing && (existing.reps || existing.weight || existing.duration || existing.assistWeight)) continue;
           const planIdx = ex.side === "each" ? Math.floor(i / 2) : i;
+          // The target that session was planned against. If the plan's target
+          // has changed since (a confirmed step, or an edit in Plans), the new
+          // target leads instead of last time's load.
+          const prevTarget = prev?.data.exercises?.[ex.id]?.planned?.target;
+          const targetChanged =
+            !ex.trial && prevTarget != null && prevTarget.trim().toLowerCase() !== ex.target.trim().toLowerCase();
           const { source, ...prescribed } = prescribeSet({
             exercise: ex,
             previous: prev?.data.sets[`${ex.id}_s${planIdx}`] ?? prev?.data.sets[key],
             readiness,
+            targetChanged,
           });
           void source;
           const entry: SetEntry = { ...prescribed };
@@ -650,15 +722,33 @@ export default function SessionLogger({
   };
 
   /** Elapsed minutes since Begin, for the duration field at save. */
-  const elapsedMin = (): number | null =>
-    startedAtRef.current == null
-      ? null
-      : Math.max(1, Math.round((Date.now() - startedAtRef.current) / 60000));
+  // Over 3 hours means the workout spanned a break (resumed the next day, or
+  // the page sat open overnight): leave the length unrecorded, not 750 min.
+  const elapsedMin = (): number | null => {
+    if (startedAtRef.current == null) return null;
+    const mins = Math.max(1, Math.round((Date.now() - startedAtRef.current) / 60000));
+    return mins <= 180 ? mins : null;
+  };
 
   // Rest runs to the low end of the exercise's prescribed range ("2–3 min" →
   // 2:00) and shows the range. Warm-up sets don't start a timer.
-  const [restLabel, setRestLabel] = useState<string | null>(null);
+  // Reps-left ask, keyed by exercise id, and the "filled in but not ticked"
+  // check before leaving a lift.
+  const [rirAsk, setRirAsk] = useState<string | null>(null);
+  const [leaveAsk, setLeaveAsk] = useState<{ idx: number; keys: string[] } | null>(null);
+  /** Loaded lifts, where reps-left decides the next weight. */
+  const needsRirAsk = (id: string): boolean => {
+    const ex = exercises.find((e) => e.id === id);
+    if (!ex) return false;
+    const loadType = log.exercises?.[id]?.loadType ?? defaultRecord(ex).loadType ?? "external";
+    return (loadType === "external" && ex.weighted !== false && !ex.timed) || loadType === "assistance";
+  };
   const completeSet = (key: string, isLastSetOfExercise: boolean, rest?: string) => {
+    // The last working set just went in: ask reps-left while it's fresh.
+    if (!doneSets[key] && isLastSetOfExercise && /_s\d+$/.test(key)) {
+      const id = key.replace(/_s\d+$/, "");
+      if (needsRirAsk(id) && log.exercises?.[id]?.rir == null) setRirAsk(id);
+    }
     setDoneSets((d) => {
       const next = { ...d, [key]: !d[key] };
       if (next[key] && !isLastSetOfExercise && !/_w\d+$/.test(key)) {
@@ -672,6 +762,8 @@ export default function SessionLogger({
 
   const goTo = (idx: number) => {
     setRestEndsAt(null);
+    setRirAsk(null);
+    setLeaveAsk(null);
     setShowNote(false);
     if (idx < 0) setStage({ name: "intro" });
     else if (idx >= exercises.length) {
@@ -806,7 +898,11 @@ export default function SessionLogger({
               })}
             </div>
             <div className="label !text-faint mt-2">
-              Essential alone ≈{duration.essential} min · everything ≈{duration.all} min
+              {/* With the plan's own range in the header, a lower "everything"
+                  estimate (sets and rests only) read as a third length. */}
+              {mode === "full" && planConfig.schedule.targetMinutes
+                ? `Essential lifts alone ≈${duration.essential} min`
+                : `Essential alone ≈${duration.essential} min · everything ≈${duration.all} min`}
             </div>
           </>
         )}
@@ -939,6 +1035,11 @@ export default function SessionLogger({
         </div>
         )}
 
+        {otherDraft && (
+          <div className="mt-6 text-[12.5px] text-muted leading-snug border-l-[3px] border-hold pl-3">
+            {`Beginning this replaces the unfinished ${sessions[otherDraft.sessionKey as SessionKey]?.label ?? otherDraft.sessionKey} (${otherDraft.sets} set${otherDraft.sets === 1 ? "" : "s"} ticked).`}
+          </div>
+        )}
         <Button size="lg" className="mt-6" onClick={begin}>
           Begin →
         </Button>
@@ -951,6 +1052,15 @@ export default function SessionLogger({
     const idx = stage.idx;
     const ex: Exercise = exercises[idx];
     const isInfoOnly = ex.id === "g1_note";
+    // Leave this lift forward. The "essential done" checkpoint comes the first
+    // time she leaves the last Tier A lift.
+    const advance = () => {
+      if (idx === lastEssentialIdx && hasNonEssential && !pastCheckpoint.current) {
+        setStage({ name: "checkpoint" });
+      } else {
+        goTo(idx + 1);
+      }
+    };
     const rec = recOf(ex.id);
     const base = defaultRecord(ex);
     const loadType = rec?.loadType ?? base.loadType ?? "external";
@@ -1011,6 +1121,15 @@ export default function SessionLogger({
         }
         return { ...l, sets };
       });
+      // Copying is her action: those rows count as changed by her.
+      const copied: string[] = [];
+      for (let i = 0, n = 0; i < Math.max(rows, src.length) && n < src.length; i++) {
+        const key = `${ex.id}_s${i}`;
+        if (doneSets[key]) continue;
+        copied.push(key);
+        n++;
+      }
+      setTouched((t) => ({ ...t, ...Object.fromEntries(copied.map((k) => [k, true])) }));
     };
     const addSet = () => {
       const key = `${ex.id}_s${rows}`;
@@ -1496,6 +1615,43 @@ export default function SessionLogger({
           />
         )}
 
+        {/* Sets filled in but never ticked: only ticked sets are saved, so ask
+            before they silently drop out. */}
+        {leaveAsk?.idx === idx && (
+          <div className="mt-6 border border-hold p-3.5">
+            <div className="text-[13px] text-ink leading-snug">
+              {`${leaveAsk.keys.length} set${leaveAsk.keys.length === 1 ? "" : "s"} you changed but didn't tick. Only ticked sets are saved.`}
+            </div>
+            <div className="flex gap-2 mt-3">
+              <Button
+                size="md"
+                className="flex-1"
+                onClick={() => {
+                  const keys = leaveAsk.keys;
+                  setDoneSets((d) => ({ ...d, ...Object.fromEntries(keys.map((k) => [k, true])) }));
+                  setLeaveAsk(null);
+                  const lastKey = `${ex.id}_s${rows - 1}`;
+                  if (keys.includes(lastKey) && needsRirAsk(ex.id) && rec?.rir == null) setRirAsk(ex.id);
+                  else advance();
+                }}
+              >
+                Log {leaveAsk.keys.length === 1 ? "it" : "them"}
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                className="flex-1"
+                onClick={() => {
+                  setLeaveAsk(null);
+                  advance();
+                }}
+              >
+                Leave out
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Nav */}
         <div className="flex gap-2.5 mt-8">
           <Button variant="secondary" size="md" className="flex-1" onClick={() => goTo(idx - 1)}>
@@ -1505,21 +1661,36 @@ export default function SessionLogger({
             size="md"
             className="flex-[2]"
             onClick={() => {
-              // Interpose the "essential done" checkpoint the first time she
-              // leaves the last Tier A lift.
-              if (idx === lastEssentialIdx && hasNonEssential && !pastCheckpoint.current) {
-                setStage({ name: "checkpoint" });
-              } else {
-                goTo(idx + 1);
+              const unticked =
+                skipped || isInfoOnly
+                  ? []
+                  : Array.from({ length: rows }, (_, i) => `${ex.id}_s${i}`).filter((k) => {
+                      const e = log.sets[k];
+                      return !doneSets[k] && touched[k] && !!e && !!(e.reps || e.weight || e.duration || e.assistWeight);
+                    });
+              if (unticked.length && leaveAsk?.idx !== idx) {
+                setLeaveAsk({ idx, keys: unticked });
+                return;
               }
+              advance();
             }}
           >
             {idx === exercises.length - 1 ? "Finish →" : "Next →"}
           </Button>
         </div>
 
-        {restEndsAt && (
+        {restEndsAt && !rirAsk && (
           <RestTimer endsAt={restEndsAt} onDismiss={() => setRestEndsAt(null)} voice={voiceOn} label={restLabel} />
+        )}
+        {rirAsk === ex.id && (
+          <RirSheet
+            name={ex.name}
+            onPick={(v) => {
+              setRec(ex.id, { rir: v });
+              setRirAsk(null);
+            }}
+            onSkip={() => setRirAsk(null)}
+          />
         )}
       </div>
     );
@@ -1584,6 +1755,7 @@ export default function SessionLogger({
           home
         </h2>
 
+        {session.cooldown.length > 0 && (
         <div className="mt-6 border border-line p-3.5">
           <SectionLabel>
             Cooldown · {log.cooldownCount}/{session.cooldown.length}
@@ -1600,6 +1772,7 @@ export default function SessionLogger({
             </label>
           ))}
         </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3 mt-4">
           <Field label="Knee end (0–10)">
@@ -1642,23 +1815,6 @@ export default function SessionLogger({
               >
                 <span className="stat-num text-[16px] block leading-none">{o.value}</span>
                 <span className="label !text-[8px] !text-inherit block mt-1">{o.label}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="label !text-[9px] mt-4 mb-2">Last hard set — reps left in the tank</div>
-          <div className="grid grid-cols-3 gap-1.5">
-            {RIR_OPTIONS.map((o) => (
-              <button
-                key={o.value}
-                onClick={() => setField("lastSetRIR", log.lastSetRIR === o.value ? null : o.value)}
-                className={`border px-1 py-2 cursor-pointer transition-colors ${
-                  log.lastSetRIR === o.value
-                    ? "bg-accent text-accent-ink border-accent"
-                    : "border-line-strong text-muted hover:text-ink"
-                }`}
-              >
-                <span className="display text-[13px] block leading-none">{o.label}</span>
               </button>
             ))}
           </div>

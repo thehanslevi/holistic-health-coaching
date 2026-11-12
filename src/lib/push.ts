@@ -41,12 +41,19 @@ type SubRow = { endpoint: string; p256dh: string; auth: string };
  */
 export async function sendPushToAll(
   payload: PushPayload,
+  opts: {
+    /** Send to this one subscription only (the device asking for a test). */
+    endpoint?: string;
+    /** Stamp last_success_at. Off for tests, so "last arrived" means the
+     *  morning push itself. */
+    recordSuccess?: boolean;
+  } = {},
 ): Promise<{ sent: number; removed: number; total: number }> {
   ensureConfigured();
   const db = supabase();
-  const { data: subs, error } = await db
-    .from("hrl_push_subs")
-    .select("endpoint, p256dh, auth");
+  let query = db.from("hrl_push_subs").select("endpoint, p256dh, auth");
+  if (opts.endpoint) query = query.eq("endpoint", opts.endpoint);
+  const { data: subs, error } = await query;
   if (error) throw new Error(error.message);
 
   const rows = (subs ?? []) as SubRow[];
@@ -76,7 +83,7 @@ export async function sendPushToAll(
   if (dead.length) {
     await db.from("hrl_push_subs").delete().in("endpoint", dead);
   }
-  if (sent) {
+  if (sent && opts.recordSuccess !== false) {
     // Any subscription that didn't get pruned just delivered successfully.
     const live = rows
       .map((r) => r.endpoint)

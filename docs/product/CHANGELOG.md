@@ -3,6 +3,89 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-12 · v6.1 — Nothing goes quiet; the logger keeps what's confirmed
+
+Brief: the first batch from the [experience review](experience-review-2026-11-12.md)
+(1.1, 1.3, 1.4, 1.5, 2.2, 2.4 step 1, most of 1.8), done before the first A/B
+sessions because three of them decide whether v6 progression works at all.
+
+**Status: committed, not deployed.** Production runs v6.0 until Hannah says
+deploy.
+
+### What changed
+- **The morning push no longer waits on the coach.** It was silent from
+  2026-09-27: a model error killed the whole send. Now it is composed from the
+  plan (next workout, or when it opens) with any due stairs check first, and
+  the brief rides along when the model answers. The server now computes dates
+  in Hannah's timezone (it ran the 48h window in UTC).
+- **Today says when the coach is offline, and why.** "Coach offline since
+  Sep 27. The Anthropic account is out of credits." replaces "check in above
+  and it regenerates". The push strip shows when a push last arrived instead of
+  a bare "on", shows the real send hour (7 AM Eastern in winter), its Test
+  button reaches this phone only and says when nothing was delivered, and a
+  phone the server lost re-registers itself.
+- **A confirmed weight loads.** If a lift's plan target changed since it was
+  last done (a confirmed step up or down, or a Plans edit), the logger opens
+  at the new target. Before, the header showed the new target and the rows the
+  old load.
+- **Reps left, asked at the bench.** Ticking a loaded lift's last working set
+  opens large 5+ · 4 · 3 · 2 · 1 · 0 · ✗ buttons under the thumb; "Not sure"
+  leaves it unrecorded. Leaving a lift with a set Hannah changed but didn't
+  tick asks first; the app's own prefill never counts as a set done. The
+  duplicate session-level question on the finish screen is gone; per-lift
+  answers now reach the coach's text and the CSV.
+- **Resume keeps what the workout was.** The draft keeps its mode, start time
+  and rest clock, so a resumed Core-only day can't save as a full session.
+  Picking a different mode with nothing ticked starts fresh. A duration over
+  3 hours (resumed the next day) is left unrecorded instead of filled in.
+- **The week counts the Watch.** Unlinked Watch workouts count in the week
+  card, "See all weeks" and the next-workout floor: strength once a day unless
+  a Volt lift log exists that day; a Watch run or ride on a day the same kind
+  was logged in Volt counts once. "Week days n/6" (a 6 no plan set) became
+  "Days moved · last 7". Rest stops filling at its one-day floor. The nudge
+  only asks for sessions the plan's spacing can still fit before Sunday, and
+  falls back to an easy aerobic day when none fits.
+- **Copy and cleanup.** The cycle line describes instead of prescribing (it
+  said "go for a PR"); "No lift has earned a step yet" replaces "logging's
+  steady"; warm-ups show as W1/W2 in the history editor instead of "Set NaN";
+  the logger header no longer shows a third workout length under 45–60 min; an
+  empty cooldown box is hidden.
+
+### Found while checking
+- **The rest timer sat at the bottom of the page, not the screen**, on any lift
+  page longer than the screen: the fade-in animation held a transform, which
+  pins `position: fixed` bars to the page. Now it fills backwards only.
+- Today showed "Coach's leaning Okay: sleep 0.54h" next to "sleep 8.4h": a
+  partial night, likely the health-sync overwrite (review item 1.2, not in
+  this batch).
+
+### Review
+An 8-agent review (logger, product rules, server routes, week counting, each
+finding then checked by a skeptic) raised 15 findings; 12 held up and are
+fixed, including: "Log them" could save prefilled plan values as performed
+sets; the push computed the next workout in UTC; one Watch ride could count
+twice; Health-imported Watch strength was missing from the week card.
+
+### Verified
+- 87 tests pass, 25 new: confirmed targets (up, down, yellow, red, qualitative);
+  the push with and without the coach; the next-workout date on a UTC server;
+  Watch days, strength and aerobic dedupe; the nudge's fit math and spacing.
+- Local app at phone width against real data, nothing saved: Today's offline
+  line, week card, days-moved tile; the logger's reps-left sheet (on screen,
+  answer saved to the draft, "Not sure" leaves it blank), the unticked check
+  (silent on untouched prefill, asks on a changed row), resume with mode and
+  rest clock. Dry-run push: "Volt · Thu morning — Full Body A is up today,
+  about 45–60 min."
+- Lint: no new errors (16 pre-existing).
+
+### Not verified / open
+- Delivery on the phone: needs the deploy, and pushes go to the Home Screen
+  web app only; the native shell still has no push (review 2.4 step 2).
+- The coach stays offline until the Anthropic account has credits.
+- Review items not in this batch: 1.2 health overwrite (next), 1.6 first
+  paint, 2.1 Watch-to-log card, 2.5 stairs timing, 3.3 welcome back, and the
+  rest of the list.
+
 ## 2026-11-10 · v6.0 — Full-body A/B strength program (LIVE)
 
 Brief: replace the light restart routine (one-set curls, bodyweight bridges)

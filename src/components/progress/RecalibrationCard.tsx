@@ -132,7 +132,7 @@ export default function RecalibrationCard() {
       {/* Earned */}
       <SectionHead label="Earned" count={recal.baselines.length} live={recal.baselines.length > 0} />
       {recal.baselines.length === 0 ? (
-        <div className="text-[12px] text-faint mb-4">Nothing to bump — logging&apos;s steady.</div>
+        <div className="text-[12px] text-faint mb-4">No lift has earned a step yet.</div>
       ) : (
         <div className="mb-3.5">
           {recal.baselines.map((p) => (

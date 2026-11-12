@@ -229,3 +229,43 @@ test("timed work carries its duration", () => {
   const p = prescribeSet({ exercise: BALANCE, previous: { duration: "45 sec" } });
   assert.equal(p.duration, "45 sec");
 });
+
+// ── A confirmed change leads (2026-11-12) ──────────────────────────────────────
+const LEG_PRESS = { sets: 2, reps: "8–10 reps", target: "175 lb" };
+
+test("a confirmed step up opens at the new target, not last session's load", () => {
+  const p = prescribeSet({ exercise: LEG_PRESS, previous: { reps: "10", weight: "165" }, targetChanged: true });
+  assert.equal(p.weight, "175");
+  assert.equal(p.source, "plan-target");
+  assert.equal(p.reps, undefined);
+});
+
+test("a confirmed step down opens lower, never at the heavier old load", () => {
+  const p = prescribeSet({
+    exercise: { ...LEG_PRESS, target: "155 lb" },
+    previous: { reps: "8", weight: "165" },
+    targetChanged: true,
+  });
+  assert.equal(p.weight, "155");
+});
+
+test("an unchanged target still carries last session's matching load", () => {
+  const p = prescribeSet({ exercise: LEG_PRESS, previous: { reps: "10", weight: "165" } });
+  assert.equal(p.weight, "165");
+  assert.equal(p.source, "previous");
+});
+
+test("a confirmed target is still trimmed on a yellow morning and withheld on red", () => {
+  assert.equal(prescribeSet({ exercise: LEG_PRESS, previous: { reps: "10", weight: "165" }, targetChanged: true, readiness: "yellow" }).weight, "155");
+  assert.equal(prescribeSet({ exercise: LEG_PRESS, previous: { reps: "10", weight: "165" }, targetChanged: true, readiness: "red" }).weight, undefined);
+});
+
+test("a changed but qualitative target falls back to the normal rules", () => {
+  const p = prescribeSet({
+    exercise: { ...LEG_PRESS, target: "Repeat A's tolerated load" },
+    previous: { reps: "10", weight: "165" },
+    targetChanged: true,
+  });
+  assert.equal(p.weight, "165");
+  assert.equal(p.source, "previous");
+});

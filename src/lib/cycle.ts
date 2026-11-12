@@ -135,10 +135,12 @@ export function cyclePractical(s: CycleState): string | null {
   if (s.bleedingToday) return null;
   if (s.phase === "unknown" || s.cycleDay == null) return null;
   const byPhase: Record<Exclude<CyclePhase, "unknown">, string> = {
-    menstrual: "Early in your cycle. Ease in, train normal if you feel good.",
-    follicular: "Good window to push or go for a PR.",
-    ovulatory: "Strength often peaks. Good day for a hard effort.",
-    luteal: "Fuel a bit more and skip max attempts. You may feel it more.",
+    // Describes, never prescribes: the app doesn't plan training by cycle phase
+    // (small effects, irregular cycle; see cycleSignal in analytics.ts).
+    menstrual: "Early in your cycle; energy can run lower.",
+    follicular: "Follicular phase; energy often climbs.",
+    ovulatory: "Around ovulation; strength often feels good.",
+    luteal: "Luteal phase; effort can feel harder and fuel matters more.",
   };
   return `${byPhase[s.phase]} Estimate; how you feel wins.`;
 }

@@ -10,8 +10,8 @@ const DOW = ["M", "T", "W", "T", "F", "S", "S"];
 // show for the current week. Complements the day-by-day Calendar (▦): this is
 // the shape of each week, newest first, all the way back to the first log.
 export default function HistoryOverlay({ onClose }: { onClose: () => void }) {
-  const { logs } = useApp();
-  const weeks = useMemo(() => listWeekSummaries(logs), [logs]);
+  const { logs, watch } = useApp();
+  const weeks = useMemo(() => listWeekSummaries(logs, new Date(), watch), [logs, watch]);
 
   return (
     <div className="fixed inset-0 z-50 bg-bg overflow-y-auto">

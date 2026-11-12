@@ -3,13 +3,20 @@ import { errorResponse } from "@/lib/auth";
 import { pendingRuns } from "@/lib/analytics";
 import { getOrCreateDailyBrief } from "@/lib/brief";
 import { supabase } from "@/lib/supabase";
-import type { LogRow } from "@/lib/types";
+import { isSessionLog, type LogRow } from "@/lib/types";
 import { sendPushToAll, type PushPayload } from "@/lib/push";
-import { todayISO } from "@/lib/day";
+import { ATHLETE_TZ, todayISO } from "@/lib/day";
+import { getActivePlanConfig, getResolvedProgram } from "@/lib/program-server";
+import { nextWorkout, type ScheduleMove } from "@/lib/schedule";
+import { pendingStairChecks } from "@/lib/restart";
+import { sessionModeOf } from "@/lib/log-view";
+import { composeMorningPush } from "@/lib/morning-push";
 
 // Daily morning push. Triggered by Vercel Cron (see vercel.json). Composes the
-// notification from the coach's brief + any pending run-scoring reminder, then
-// fans it out to every stored subscription.
+// notification from any due stairs check, the coach's brief (or, when the coach
+// can't be reached, the plan's next workout) and any pending run-scoring
+// reminder, then fans it out to every stored subscription. A coach failure
+// never stops the push: it used to, silently, from 2026-09-27.
 //
 // Auth: Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`. We also accept
 // the app passcode (?key= or bearer) so the send can be triggered/tested by hand.
@@ -25,8 +32,6 @@ function authorize(req: NextRequest): boolean {
   return false;
 }
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
 export async function GET(req: NextRequest) {
   if (!authorize(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -36,59 +41,78 @@ export async function GET(req: NextRequest) {
     // ?test=1 → a quick confirmation push (no brief generation), for the
     // "Test" button in the opt-in control.
     if (req.nextUrl.searchParams.get("test") === "1") {
-      const result = await sendPushToAll({
-        title: "Volt — morning coach on",
-        body: "This is a test. Your morning brief lands here at 8 AM.",
-        url: "/",
-        tag: "test",
-      });
+      // A test isn't the morning push: it doesn't stamp "last arrived".
+      const result = await sendPushToAll(
+        {
+          title: "Volt · test",
+          body: "Test push. This is where the morning one lands.",
+          url: "/",
+          tag: "test",
+        },
+        { recordSuccess: false },
+      );
       return NextResponse.json({ test: true, ...result });
     }
 
     const db = supabase();
-    const since = new Date();
-    since.setDate(since.getDate() - 35);
-    const sinceISO = since.toISOString().slice(0, 10);
-
+    // The same logs Today reads (/api/logs), so the push and the app name the
+    // same next workout even after a long gap. The checks keep their own windows.
     const logsRes = await db
       .from("hrl_logs")
       .select("*")
-      .gte("logged_at", sinceISO)
       .order("logged_at", { ascending: false })
       .order("created_at", { ascending: false })
-      .limit(200);
+      .limit(500);
     const logs = (logsRes.data ?? []) as LogRow[];
 
+    const today = todayISO();
     const pending = pendingRuns(logs);
-    // The brief is the single interpretive voice now — it reasons from live
-    // context (run traffic light, orthopedic status, analysis) and raises any
-    // real concern in-voice. No separate rule-based signal layer to prepend.
-    const { content: brief } = await getOrCreateDailyBrief();
 
-    const parts: string[] = [];
-    if (brief) parts.push(brief);
-    if (pending.length) {
-      const r = pending[0];
-      parts.push(`Reminder: log next-morning scores for your ${r.dist || ""} mi run.`.replace("  ", " "));
+    // The coach's brief, when the model answers. Its failure is logged and the
+    // push goes on without it.
+    let brief: string | null = null;
+    let coachError: string | null = null;
+    try {
+      brief = (await getOrCreateDailyBrief()).content?.trim() || null;
+    } catch (e) {
+      coachError = e instanceof Error ? e.message : String(e);
+      console.error("[push/send] brief failed; sending the computed push", coachError);
     }
-    const body = parts.join("\n\n").trim() ||
-      "Open Volt to check in and see today's plan.";
 
-    const dow = WEEKDAYS[new Date(`${todayISO()}T12:00:00Z`).getUTCDay()];
+    // The plan's own call, computed without the model.
+    const [{ config }, sessions, movesRes] = await Promise.all([
+      getActivePlanConfig(),
+      getResolvedProgram(),
+      db.from("hrl_schedule_moves").select("*"),
+    ]);
+    const moves = (movesRes.data ?? []) as ScheduleMove[];
+    const next = nextWorkout({ logs, sessions, config, moves, today, now: new Date(), zone: ATHLETE_TZ });
+    const minutes = config.schedule.targetMinutes ? config.schedule.targetMinutes.join("–") : String(next.minutes);
+    // Only full sessions feed the decision, so only they ask the stairs question.
+    const fullOnly = logs.filter((r) => !isSessionLog(r) || sessionModeOf(r.data) === "full");
+    const stairs = pendingStairChecks(fullOnly, today, 4, config).sort((a, b) => b.date.localeCompare(a.date))[0];
+
+    const composed = composeMorningPush({
+      today,
+      brief,
+      next: { label: next.label, date: next.date, minutes },
+      stairs: stairs ? { date: stairs.date, label: sessions[stairs.sessionKey as keyof typeof sessions]?.label ?? stairs.sessionKey } : null,
+      run: pending.length ? { dist: pending[0].dist || "" } : null,
+    });
     const payload: PushPayload = {
-      title: `Coach · ${dow} morning`,
-      body,
+      title: composed.title,
+      body: composed.body,
       url: "/",
       tag: "morning-brief",
     };
 
     // ?dry=1 → build the payload but don't send (for inspecting content).
     if (req.nextUrl.searchParams.get("dry") === "1") {
-      return NextResponse.json({ dryRun: true, payload, pending: pending.length });
+      return NextResponse.json({ dryRun: true, payload, pending: pending.length, coachError });
     }
 
     const result = await sendPushToAll(payload);
-    return NextResponse.json({ ...result, payload });
+    return NextResponse.json({ ...result, payload, coachError });
   } catch (e) {
     return errorResponse(e);
   }

@@ -7,7 +7,7 @@ import {
   featuredLift,
   pendingRuns,
   suggestReadiness,
-  weekDayHits,
+  activeDaysInWindow,
   type PendingRun,
 } from "@/lib/analytics";
 import { STAIRS_OPTIONS, runTraffic, todayISO, type StairsResponse } from "@/lib/program";
@@ -225,11 +225,13 @@ function StairsCheckCard({ item, question }: { item: PendingStairs; question: st
 }
 
 export default function TodayView() {
-  const { logs, goTrain, setTab, activePhase, planConfig } = useApp();
+  const { logs, goTrain, setTab, activePhase, planConfig, watch } = useApp();
   const [checkin, setCheckin] = useState<Checkin | null | undefined>(undefined);
   const [brief, setBrief] = useState<string | null>(null);
   const [briefInputs, setBriefInputs] = useState<BriefInputs | null>(null);
   const [briefLoading, setBriefLoading] = useState(false);
+  // Set when the coach can't reach its model: why, and the last day it wrote.
+  const [briefOffline, setBriefOffline] = useState<{ reason: string; lastBrief: string | null } | null>(null);
   const [calOpen, setCalOpen] = useState(false);
   const [health, setHealth] = useState<HealthRow[]>([]);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
@@ -252,14 +254,27 @@ export default function TodayView() {
   // Morning brief — refreshes when readiness changes
   const loadBrief = useCallback(() => {
     setBriefLoading(true);
-    api<{ content: string; inputs: BriefInputs | null }>("/api/brief")
-      .then((r) => {
-        setBrief(r.content);
-        setBriefInputs(r.inputs ?? null);
+    fetch("/api/brief")
+      .then(async (res) => {
+        const body = await res.json().catch(() => null);
+        if (res.ok && body) {
+          setBrief(body.content || null);
+          setBriefInputs(body.inputs ?? null);
+          setBriefOffline(null);
+        } else {
+          setBrief(null);
+          setBriefInputs(null);
+          setBriefOffline(
+            body?.error === "coach_offline"
+              ? { reason: String(body.reason ?? ""), lastBrief: body.lastBrief ?? null }
+              : { reason: "The brief didn't load.", lastBrief: null },
+          );
+        }
       })
       .catch(() => {
         setBrief(null);
         setBriefInputs(null);
+        setBriefOffline({ reason: "Couldn't reach Volt.", lastBrief: null });
       })
       .finally(() => setBriefLoading(false));
   }, []);
@@ -341,8 +356,9 @@ export default function TodayView() {
   const lastRunTraffic = lastRun
     ? runTraffic(lastRun.data.run_am_knee, lastRun.data.run_am_ankle)
     : null;
-  const hits = useMemo(() => weekDayHits(logs), [logs]);
-  const weekCount = hits.filter(Boolean).length;
+  // A rolling count that only reflects what happened: any Volt log or Watch
+  // workout in the last 7 days. (It replaced "Week days n/6", whose 6 no plan set.)
+  const moved7 = activeDaysInWindow(logs, 7, new Date(`${today}T12:00:00`), watch.map((w) => w.date));
   const lift = useMemo(() => featuredLift(logs), [logs]);
 
   // Today's only proactive strip item is a gentle bleeding-day note. Everything
@@ -568,21 +584,27 @@ export default function TodayView() {
             <div className="text-[14px] leading-relaxed text-muted">{brief}</div>
             <BriefWhy inputs={briefInputs} />
           </>
-        ) : (
-          <div className="text-[13px] text-faint">
-            Brief unavailable — check in above and it regenerates.
+        ) : briefOffline ? (
+          <div className="text-[13px] text-muted leading-relaxed">
+            <span className="text-hold">
+              Coach offline
+              {briefOffline.lastBrief
+                ? ` since ${new Date(`${briefOffline.lastBrief}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+                : ""}
+              .
+            </span>{" "}
+            {briefOffline.reason} Nothing else on this screen needs it.
           </div>
+        ) : (
+          <div className="text-[13px] text-faint">No brief yet today.</div>
         )}
       </div>
 
       {/* Stat board */}
       <div className="grid grid-cols-3 gap-px bg-line border border-line mt-6">
         <div className="bg-surface p-3">
-          <div className="stat-num text-[26px] text-ink">
-            {weekCount}
-            <span className="text-faint text-[16px]">/6</span>
-          </div>
-          <div className="label mt-1.5">Week days</div>
+          <div className="stat-num text-[26px] text-ink">{moved7}</div>
+          <div className="label mt-1.5">Days moved · last 7</div>
         </div>
         <div className="bg-surface p-3">
           {lastRunTraffic ? (
