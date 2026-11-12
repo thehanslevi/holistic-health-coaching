@@ -53,9 +53,10 @@ morning hadn't come; the clock-time false alarm.
   (gitignored: clinical content), changing only what the Phase 6 plan text
   contradicts, with 8 questions for Hannah (Saturday rest, left knee status,
   phase priorities, aerobic target, yellow days, cycle, "Session A or C",
-  leftover examples). Nothing applied until she answers. Note: v6.5's brief
-  prompt says rest days come from the plan's spacing, which disagrees with the
-  live prompt's "Saturday defaults to recovery" on Saturdays (question 1).
+  leftover examples). Nothing applied until she answers. Saturday answered:
+  not her rule, dropped from the draft; a Saturday-only change to the live
+  prompt is ready, since the live prompt still says "Saturday defaults to
+  recovery" while the brief prompt says rest comes from the plan's spacing.
 
 ## 2026-11-12 · v6.4 — The brief can't turn "reps left" into "reps done"
 
