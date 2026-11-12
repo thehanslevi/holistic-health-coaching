@@ -11,8 +11,20 @@ and HRV on 40; 31 days (Aug 25 → Oct 31) held only resting HR.
 **Status: server fix live since 2026-11-12** (deployment hrl-dvch94nq6, commit
 d03606f, at Hannah's go; backup `…-pre-health-write` taken first). The first
 real sync through it hadn't arrived yet at deploy time (last one 16:36 UTC).
-**The iPhone part (backfill, whole-night sleep) ships with the next iPhone
-build.**
+**iPhone build 1.1 (2) installed 2026-11-12** (dev-signed, straight to the
+phone; backup `…-pre-backfill-install` first). Opened at 17:29 UTC: the regular
+sync sent 8 whole days (no resting-HR-only edge day), and the backfill sent
+Aug 23 → Nov 11 in three pieces, all accepted.
+
+| Aug 23 → Nov 11 (82 days) | before | after |
+|---|---|---|
+| days with sleep | 35 | 64 |
+| days with HRV | 48 | 82 |
+| days with steps | 49 | 82 |
+| resting-HR-only days (all time) | 31 | 0 |
+
+Cut-short nights restored: 09-27 1.61 → 8.10h, 10-09 1.53 → 7.83h, 10-20 2.79 →
+7.59h. Days before Aug 23 untouched.
 
 ### What was wrong
 - **The server blanked fields.** Each multi-day sync was written in one batch
@@ -61,10 +73,12 @@ backfill's windows.
   production). Watch the next syncs: no new resting-HR-only days.
 
 ### Open
-- The 31 blank days and the short nights stay as they are until the next
-  iPhone build is installed and opened unlocked (backup first).
-- Days the current phone build writes in the meantime are still first-day
-  short on sleep; the backfill re-derives them.
+- 18 of the 82 days have no sleep in HealthKit at all, and some re-derived
+  nights are still tiny (11-11 0.54h, 10-29 0.30h, 09-12 0.13h, 09-25 0.63h):
+  these come from Health itself, likely nights the Watch wasn't worn. Volt
+  reads them as short nights (the brief, "Coach's leaning", insights).
+  Treating a night under ~2h as "not tracked" is a product call for Hannah.
+- Health Auto Export still posts in parallel; it now only fills gaps.
 
 ## 2026-11-12 · v6.1 — Nothing goes quiet; the logger keeps what's confirmed
 

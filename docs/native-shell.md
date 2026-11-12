@@ -58,6 +58,16 @@ lines of Swift we own (`ios/App/App/HealthSync.swift`):
    **The server's health write fix must be live before this build is
    installed**, so the re-sent days go through the writer that never blanks a
    field. Take a backup (`scripts/backup.mjs`) before installing.
+   Shipped as build 1.1 (2), installed 2026-11-12; the backfill ran on first
+   open (see the v6.2 changelog entry).
+
+**Installing a build** (dev-signed, no TestFlight; the phone must be paired
+with this Mac):
+`xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug
+-derivedDataPath ios/DerivedData -destination 'generic/platform=iOS'
+-allowProvisioningUpdates build`, then `xcrun devicectl device install app
+--device <id from 'xcrun devicectl list devices'>
+ios/DerivedData/Build/Products/Debug-iphoneos/App.app`.
 
 Entitlements: HealthKit, HealthKit background delivery, Background Modes
 (processing, remote-notification), Push.
