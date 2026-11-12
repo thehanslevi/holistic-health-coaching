@@ -2,6 +2,13 @@
 
 Decisions that shape the product, with the reason. Newest first.
 
+## 2026-11-12 (v6.3)
+
+- **A night under 2 hours of recorded sleep is "not tracked."** It's a night
+  the Watch likely wasn't worn, not a short night. Stored as Health recorded
+  it; read as missing everywhere sleep means something. Real short nights
+  (2h and up) still count.
+
 ## 2026-11-12 (v6.2)
 
 - **A sync never blanks a field.** Health values are only ever written with a

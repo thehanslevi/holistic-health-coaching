@@ -243,6 +243,9 @@ export type HealthRow = {
   active_energy: number | null;
   source: string;
   updated_at: string;
+  /** Set when Health recorded under 2h of sleep for the night: read as "not
+   *  tracked" (sleep_hours is then null). See lib/sleep.ts. */
+  sleep_untracked?: boolean;
 };
 
 // ─── Recovery + program overrides (Wave 2) ────────────────────────────────────

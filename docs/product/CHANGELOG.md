@@ -3,6 +3,32 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-12 · v6.3 — A night under 2 hours is "not tracked"
+
+Brief: Hannah's call. After the backfill, a few nights read 0.13–0.63h: scraps
+Health kept when the Watch wasn't worn. They were read as real short nights
+("Coach's leaning Okay: sleep 0.54h", the brief, the sleep/HRV insight).
+
+**Status: committed, not deployed.**
+
+### What changed
+- One rule in `src/lib/sleep.ts`: under 2h recorded reads as "not tracked"
+  (missing, flagged), never as a short night and never as zero. Stored values
+  stay exactly as Health recorded them; the CSV export is unchanged.
+- Applied wherever sleep is read for meaning: the health API (Today's strip,
+  the readiness hint, Progress insights), the coach's context and its
+  health-series tool (which says how many nights it left out), the coach
+  analysis, the program review, and the weekly share.
+- Today's strip shows "sleep not tracked" for such a night. The readiness hint
+  stops at an untracked night instead of reaching back and quoting an older
+  night as if it were last night.
+
+### Verified
+- 102 tests pass, 5 new (threshold, the row flag, the readiness hint with an
+  untracked night and with a real 3h night).
+- Local app on real data: "Coach's leaning … sleep 0.54h" is gone; the health
+  API flags 11-11 and 10-29; the sleep/HRV insight now reads 44 vs 35 ms.
+
 ## 2026-11-12 · v6.2 — Health sync stops erasing nights
 
 Brief: experience review item 1.2. Sleep was filled on 27 of the last 60 days

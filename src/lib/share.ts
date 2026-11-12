@@ -1,3 +1,4 @@
+import { readHealthRow } from "@/lib/sleep";
 import { mondayOf } from "@/lib/day";
 import { getOrCreateWeeklyReview } from "@/lib/review";
 import { runTraffic } from "@/lib/program";
@@ -93,7 +94,7 @@ export async function buildWeeklyShareText(): Promise<{ text: string; week: stri
   ]);
 
   const logs = (logsRes.data ?? []) as LogRow[];
-  const health = (healthRes.data ?? []) as HealthRow[];
+  const health = ((healthRes.data ?? []) as HealthRow[]).map(readHealthRow);
   const checkins = (checkinRes.data ?? []) as Checkin[];
   const recovery = (recoveryRes.data ?? []) as Recovery[];
 

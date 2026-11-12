@@ -1,3 +1,4 @@
+import { sleepUntracked, trackedSleep } from "@/lib/sleep";
 import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import { daysAgoISO, todayISO } from "@/lib/day";
 import { formatHealthSeries } from "@/lib/health-series";
@@ -275,11 +276,18 @@ const getHealthSeries = betaTool({
       .order("date", { ascending: false });
     if (error) return `Error reading health data: ${error.message}`;
 
-    const rows = ((data ?? []) as unknown as Record<string, string | number | null>[])
-      .filter((r) => r[metric] != null)
+    const raw = (data ?? []) as unknown as Record<string, string | number | null>[];
+    // Nights under 2h read as "not tracked" (lib/sleep.ts), not short nights.
+    const untracked = metric === "sleep_hours" ? raw.filter((r) => sleepUntracked(r[metric])).length : 0;
+    const rows = raw
+      .filter((r) => (metric === "sleep_hours" ? trackedSleep(r[metric]) != null : r[metric] != null))
       .map((r) => ({ date: String(r.date), value: Number(r[metric]) }));
 
-    return truncate(formatHealthSeries(metric, rows, todayISO(), window), "series");
+    const series = formatHealthSeries(metric, rows, todayISO(), window);
+    const note = untracked
+      ? `\n${untracked} night(s) in this window had under 2h recorded: treated as not tracked (likely the Watch wasn't worn), not as short nights, and left out above.`
+      : "";
+    return truncate(series + note, "series");
   },
 });
 

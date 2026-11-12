@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { NextRequest, NextResponse } from "next/server";
 import { checkAuth, errorResponse } from "@/lib/auth";
 import { buildCoachAnalysis } from "@/lib/coach-analysis";
+import { readHealthRow } from "@/lib/sleep";
 import { decisionsBlock, fetchOpenDecisions } from "@/lib/coach-context";
 import { ACTIVE_SESSIONS, SESSIONS } from "@/lib/program";
 import { supabase } from "@/lib/supabase";
@@ -52,7 +53,7 @@ export async function GET(req: NextRequest) {
       ((ovrRes.data ?? []) as ProgramOverride[]).map((o) => [o.exercise_id, o]),
     );
     const logs = (logsRes.data ?? []) as LogRow[];
-    const health = (healthRes.data ?? []) as HealthRow[];
+    const health = ((healthRes.data ?? []) as HealthRow[]).map(readHealthRow);
     const analysis = buildCoachAnalysis(logs, health);
 
     // The full current program — every circuit and exercise, override-aware.

@@ -301,7 +301,10 @@ export function suggestReadiness(
   // unsynced number. Judge from settled readings + her own check-in instead.
   const settled = health.filter((h) => h.date !== today);
 
-  const sleepRow = settled.find((h) => h.sleep_hours != null);
+  // The most recent settled night that has any sleep record. An untracked
+  // night (under 2h recorded, lib/sleep.ts) stops the search: it isn't a short
+  // night, and reaching past it would quote an older night as if it were last.
+  const sleepRow = settled.find((h) => h.sleep_hours != null || h.sleep_untracked);
   if (sleepRow?.sleep_hours != null) {
     const s = sleepRow.sleep_hours;
     if (s < 5) { score -= 2; reasons.push(`sleep ${s}h`); }

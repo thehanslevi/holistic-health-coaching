@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildCoachAnalysis } from "@/lib/coach-analysis";
 import { cycleContextLine, deriveCycleState, type CycleDay } from "@/lib/cycle";
 import { freshness } from "@/lib/freshness";
+import { readHealthRow } from "@/lib/sleep";
 import { formatLogAsText } from "@/lib/format";
 import { daysAgoISO, formatAthleteTime, mondayOf, todayISO } from "@/lib/day";
 import {
@@ -167,10 +168,15 @@ export async function buildCoachCore(): Promise<string> {
       : "No readiness check-in recorded.",
   );
 
-  const health = (healthRes.data?.[0] ?? null) as HealthRow | null;
+  const healthRaw = (healthRes.data?.[0] ?? null) as HealthRow | null;
+  const health = healthRaw ? readHealthRow(healthRaw) : null;
   if (health) {
     const bits = [
-      health.sleep_hours != null ? `sleep ${health.sleep_hours}h` : null,
+      health.sleep_hours != null
+        ? `sleep ${health.sleep_hours}h`
+        : health.sleep_untracked
+          ? "sleep not tracked (under 2h recorded; likely the Watch wasn't worn, not a short night)"
+          : null,
       health.hrv != null ? `HRV ${health.hrv}` : null,
       health.resting_hr != null ? `resting HR ${health.resting_hr}` : null,
       health.steps != null ? `${health.steps} steps` : null,
@@ -457,13 +463,16 @@ export async function buildCoachContext(): Promise<{
 
   const logs = (logsRes.data ?? []) as LogRow[];
   const latestCheckin = (checkinRes.data?.[0] ?? null) as Checkin | null;
-  const health = (healthRes.data ?? []) as {
-    date: string;
-    sleep_hours: number | null;
-    steps: number | null;
-    resting_hr: number | null;
-    hrv: number | null;
-  }[];
+  // Nights under 2h read as "not tracked" (lib/sleep.ts).
+  const health = (
+    (healthRes.data ?? []) as {
+      date: string;
+      sleep_hours: number | null;
+      steps: number | null;
+      resting_hr: number | null;
+      hrv: number | null;
+    }[]
+  ).map(readHealthRow);
 
   const lastRun = logs.find(isRunLog);
   const traffic = lastRun
@@ -530,7 +539,11 @@ export async function buildCoachContext(): Promise<{
       ? (slept.reduce((s, h) => s + (h.sleep_hours ?? 0), 0) / slept.length).toFixed(1)
       : null;
     const bits = [
-      latest.sleep_hours != null ? `sleep ${latest.sleep_hours}h (avg ${avgSleep}h)` : null,
+      latest.sleep_hours != null
+        ? `sleep ${latest.sleep_hours}h (avg ${avgSleep}h)`
+        : latest.sleep_untracked
+          ? `sleep not tracked${avgSleep ? ` (avg ${avgSleep}h on tracked nights)` : ""}`
+          : null,
       latest.steps != null ? `${latest.steps} steps` : null,
       latest.resting_hr != null ? `resting HR ${latest.resting_hr}` : null,
       latest.hrv != null ? `HRV ${latest.hrv}` : null,
@@ -560,10 +573,7 @@ export async function buildCoachContext(): Promise<{
 
   const open = decisionsBlock(decisions);
   const profile = profileBlock((profileRes.data ?? []) as ProfileEntry[]);
-  const analysis = buildCoachAnalysis(
-    (trendRes.data ?? []) as LogRow[],
-    (healthRes.data ?? []) as HealthRow[],
-  );
+  const analysis = buildCoachAnalysis((trendRes.data ?? []) as LogRow[], health as HealthRow[]);
   const blockBody = `${lines.join("\n")}\n\n${analysis}`;
   return {
     block: [profile, open, blockBody].filter(Boolean).join("\n"),

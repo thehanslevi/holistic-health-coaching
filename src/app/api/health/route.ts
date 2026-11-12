@@ -3,6 +3,7 @@ import { checkAuth, errorResponse } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { todayISO } from "@/lib/day";
 import { planHealthWrites, type IncomingDay, type StoredDay } from "@/lib/health-write";
+import { readHealthRow } from "@/lib/sleep";
 
 const NUM_FIELDS = ["sleep_hours", "steps", "resting_hr", "hrv", "active_energy"] as const;
 type NumField = (typeof NUM_FIELDS)[number];
@@ -25,7 +26,8 @@ export async function GET(req: NextRequest) {
       .order("date", { ascending: false })
       .limit(30);
     if (error) throw new Error(error.message);
-    return NextResponse.json(data);
+    // Nights under 2h read as "not tracked" (lib/sleep.ts); stored values stay.
+    return NextResponse.json((data ?? []).map(readHealthRow));
   } catch (e) {
     return errorResponse(e);
   }

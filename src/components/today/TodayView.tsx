@@ -440,6 +440,7 @@ export default function TodayView() {
           const hasHealth =
             latestHealth &&
             (latestHealth.sleep_hours != null ||
+              latestHealth.sleep_untracked ||
               latestHealth.hrv != null ||
               latestHealth.resting_hr != null);
           if (!chip && !hasHealth) return null;
@@ -463,11 +464,16 @@ export default function TodayView() {
                       cycle <span className="num text-muted">{chip}</span>
                     </span>
                   ))}
-                {latestHealth?.sleep_hours != null && (
+                {latestHealth?.sleep_hours != null ? (
                   <span>
                     sleep <span className={`num ${numCls}`}>{latestHealth.sleep_hours.toFixed(1)}</span>h
                   </span>
-                )}
+                ) : latestHealth?.sleep_untracked ? (
+                  // Under 2h recorded: the Watch likely wasn't on (lib/sleep.ts).
+                  <span>
+                    sleep <span className={numCls}>not tracked</span>
+                  </span>
+                ) : null}
                 {latestHealth?.hrv != null && (
                   <span>
                     HRV <span className={`num ${numCls}`}>{Math.round(latestHealth.hrv)}</span>
