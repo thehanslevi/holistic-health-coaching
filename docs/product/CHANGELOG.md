@@ -8,8 +8,11 @@ decisions live in [decisions.md](decisions.md).
 Brief: experience review item 1.2. Sleep was filled on 27 of the last 60 days
 and HRV on 40; 31 days (Aug 25 → Oct 31) held only resting HR.
 
-**Status: server fix deploying 2026-11-12 at Hannah's go; the iPhone part
-(backfill) ships with the next iPhone build.**
+**Status: server fix live since 2026-11-12** (deployment hrl-dvch94nq6, commit
+d03606f, at Hannah's go; backup `…-pre-health-write` taken first). The first
+real sync through it hadn't arrived yet at deploy time (last one 16:36 UTC).
+**The iPhone part (backfill, whole-night sleep) ships with the next iPhone
+build.**
 
 ### What was wrong
 - **The server blanked fields.** Each multi-day sync was written in one batch
