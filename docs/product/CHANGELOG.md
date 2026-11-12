@@ -11,7 +11,11 @@ from 21 days of logs, never saw Watch workouts, was handed an Aug 13 check-in as
 "latest", and its brief prompt still taught the retired L1/L2 plan and a
 "Saturday defaults to recovery" rule.
 
-**Status: committed, not deployed.**
+**Status: live since 2026-11-12** (deployment hrl-ju5g5vrpe, commit 113d4ef, at
+Hannah's go). Today's brief regenerated on production from the new context:
+"Full Body A today: leg press 2×8-10 @ 155-175. Trial ranges. After warm-up, if
+5+ clean reps remain, go up. Fewer than 2 reps left, drop weight." The coach
+looked up runs, logs and the health series first; guard clean.
 
 ### What changed (the context every coach surface gets: chat, brief, review)
 - **Next workout = Today's.** It comes from the same `nextWorkout()` Today runs
