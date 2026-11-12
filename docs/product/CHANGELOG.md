@@ -9,7 +9,9 @@ Brief: Hannah's call. After the backfill, a few nights read 0.13–0.63h: scraps
 Health kept when the Watch wasn't worn. They were read as real short nights
 ("Coach's leaning Okay: sleep 0.54h", the brief, the sleep/HRV insight).
 
-**Status: committed, not deployed.**
+**Status: live since 2026-11-12** (deployment hrl-hl7u9gscl, commit 2109099, at
+Hannah's go). Checked on production: /api/health flags 11-11 and 10-29 as not
+tracked and returns no sleep value under 2h.
 
 ### What changed
 - One rule in `src/lib/sleep.ts`: under 2h recorded reads as "not tracked"
