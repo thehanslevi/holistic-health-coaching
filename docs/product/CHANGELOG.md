@@ -49,8 +49,13 @@ morning hadn't come; the clock-time false alarm.
 
 ### Open
 - Hannah's private coach prompt (COACH_SYSTEM_PROMPT on Vercel; local copy
-  gitignored) still mentions Phase 4, L1/L2/U1/U2 and Saturday. It's clinical
-  content, so it waits for her.
+  gitignored) still describes Phase 4. An update is drafted in `private/`
+  (gitignored: clinical content), changing only what the Phase 6 plan text
+  contradicts, with 8 questions for Hannah (Saturday rest, left knee status,
+  phase priorities, aerobic target, yellow days, cycle, "Session A or C",
+  leftover examples). Nothing applied until she answers. Note: v6.5's brief
+  prompt says rest days come from the plan's spacing, which disagrees with the
+  live prompt's "Saturday defaults to recovery" on Saturdays (question 1).
 
 ## 2026-11-12 · v6.4 — The brief can't turn "reps left" into "reps done"
 
