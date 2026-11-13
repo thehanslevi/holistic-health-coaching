@@ -610,7 +610,7 @@ export default function TodayView() {
       <div className="grid grid-cols-3 gap-px bg-line border border-line mt-6">
         <div className="bg-surface p-3">
           <div className="stat-num text-[26px] text-ink">{moved7}</div>
-          <div className="label mt-1.5">Days moved · last 7</div>
+          <div className="label mt-1.5">{moved7 === 1 ? "Day" : "Days"} moved · last 7</div>
         </div>
         <div className="bg-surface p-3">
           {lastRunTraffic ? (

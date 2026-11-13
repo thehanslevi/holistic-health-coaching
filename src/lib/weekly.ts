@@ -1,4 +1,4 @@
-import { watchKind, watchLabel } from "@/lib/analytics";
+import { watchKind, watchLabel, watchNotLogged } from "@/lib/analytics";
 import { STAIRS_OPTIONS, parseScore, type SessionKey } from "@/lib/program";
 import type { ProgramSessions } from "@/lib/program-resolve";
 import { MODE_LABEL, kneeScores, plannedText, sessionView } from "@/lib/log-view";
@@ -78,7 +78,7 @@ export function weekReview(input: {
   const end = addDays(start, 6);
   const inWeek = (d: string) => d >= start && d <= end;
   const logs = input.logs.filter((l) => inWeek(l.logged_at)).sort((a, b) => a.logged_at.localeCompare(b.logged_at) || a.created_at.localeCompare(b.created_at));
-  const loose = (input.looseWorkouts ?? []).filter((w) => inWeek(w.date));
+  const loose = watchNotLogged(input.logs, (input.looseWorkouts ?? []).filter((w) => inWeek(w.date)));
   const labels = Object.fromEntries(Object.entries(input.sessions).map(([k, s]) => [k, s.label]));
 
   const floor = weeklyFloor({
@@ -252,14 +252,18 @@ export function coachSummary(input: {
     .sort((a, b) => a.logged_at.localeCompare(b.logged_at) || a.created_at.localeCompare(b.created_at));
   const weeks: string[] = [];
   for (let w = mondayOf(from); w <= input.today; w = addDays(w, 7)) weeks.push(w);
+  // Watch workouts that aren't a same-day Volt log of their kind: one list for
+  // the floor and the lines below, so they can't disagree.
+  const looseNotLogged = watchNotLogged(input.logs, input.looseWorkouts ?? []);
   for (const w of weeks) {
-    const f = weeklyFloor({ logs: input.logs, config, weekStart: w, watchStrength: (input.looseWorkouts ?? []).filter((x) => watchKind(x) === "strength").map((x) => ({ key: x.key, date: x.date })) });
+    const f = weeklyFloor({ logs: input.logs, config, weekStart: w, watchStrength: looseNotLogged.filter((x) => watchKind(x) === "strength").map((x) => ({ key: x.key, date: x.date })) });
     const parts = [`${f.full} full`, f.short ? `${f.short} short` : null, f.home ? `${f.home} home` : null, f.watchOnly ? `${f.watchOnly} watch-only` : null].filter(Boolean);
     const pre = input.planSince && addDays(w, 6) < input.planSince ? " — before this plan began" : "";
     const count = pre ? `${f.done} strength session${f.done === 1 ? "" : "s"}` : `${f.done} of ${f.target} strength sessions`;
     L.push(`- Week of ${fmt(w)}: ${count} (${parts.join(", ")})${pre}`);
   }
-  if (!recent.length) L.push("- Nothing logged.");
+  const recentWatch = looseNotLogged.filter((x) => x.date >= from && x.date <= input.today);
+  if (!recent.length) L.push(recentWatch.length ? "- Nothing logged in Volt; the Watch recorded:" : "- Nothing logged.");
   for (const r of recent) {
     if (isSessionLog(r)) {
       const d = r.data as SessionLogData;
@@ -294,7 +298,7 @@ export function coachSummary(input: {
       );
     }
   }
-  for (const w of (input.looseWorkouts ?? []).filter((x) => x.date >= from && x.date <= input.today)) {
+  for (const w of recentWatch) {
     L.push(`- ${fmt(w.date)} · ${watchLabel(w)} on the watch, not logged in Volt · ${Math.round(w.minutes)} min${w.distanceMi ? ` · ${w.distanceMi} mi` : ""}`);
   }
 

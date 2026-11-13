@@ -234,9 +234,12 @@ export function weeklyFloor(input: {
       .filter((r) => isXtrainLog(r) && isWatchOnlyStrength(r.data))
       .map((r) => ({ key: (r.data as { source_workout?: string }).source_workout ?? r.id, date: r.logged_at, logId: r.id })),
   ];
+  // Watch-only strength counts once a day (decisions.md), like the week card.
+  const watchDays = new Set<string>();
   for (const w of watch) {
-    if (!days.has(w.date) || voltDays.has(w.date) || seen.has(w.key)) continue;
+    if (!days.has(w.date) || voltDays.has(w.date) || watchDays.has(w.date) || seen.has(w.key)) continue;
     seen.add(w.key);
+    watchDays.add(w.date);
     if ("logId" in w && w.logId) seen.add(w.logId as string);
     counted.push({ id: w.key, date: w.date, mode: "watch", label: "Strength (watch only)" });
   }

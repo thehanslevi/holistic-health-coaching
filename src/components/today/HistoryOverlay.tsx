@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { listWeekSummaries, type WeekMix } from "@/lib/analytics";
+import { ROLLING_TARGETS } from "@/lib/program";
 import { useApp } from "@/components/AppShell";
 
 const DOW = ["M", "T", "W", "T", "F", "S", "S"];
@@ -71,14 +72,14 @@ function WeekRow({ w }: { w: WeekMix }) {
         ))}
       </div>
 
-      {/* Counts: strength / aerobic / rest */}
+      {/* Counts: strength / aerobic / rest (rest stops at its one-day floor, as on the week card) */}
       {empty ? (
         <div className="w-[92px] shrink-0 text-right label !text-[9px] !text-faint">—</div>
       ) : (
         <div className="w-[92px] shrink-0 flex justify-end gap-2.5">
           <Count n={w.strengthDone} unit="S" cls="text-ink" target={planConfig.schedule.strengthPerWeek} />
           <Count n={w.aerobicDone} unit="A" cls="text-accent" />
-          <Count n={w.restDays} unit="R" cls="text-muted" />
+          <Count n={Math.min(w.restDays, ROLLING_TARGETS.recovery)} unit="R" cls="text-muted" />
         </div>
       )}
     </div>

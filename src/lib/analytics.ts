@@ -609,6 +609,11 @@ const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep
 /** "Jul 20–26" / "Jul 27–Aug 2"; the current week reads "This week". */
 export function weekLabel(weekStart: string, now: Date = new Date()): string {
   if (weekStart === weekMonday(0, now)) return "This week";
+  return weekRange(weekStart);
+}
+
+/** "Nov 9–15", or "Oct 27–Nov 2" across a month. */
+export function weekRange(weekStart: string): string {
   const start = new Date(weekStart + "T12:00:00");
   const end = new Date(start);
   end.setDate(end.getDate() + 6);
@@ -640,6 +645,13 @@ const COARSE_LABEL: Record<string, string> = {
   strength: "Strength",
   cardio: "Cardio",
 };
+
+/** The Watch's name for a stored workout: the iPhone app sends it as
+ *  `activity`; a Health Auto Export import keeps the original name in
+ *  raw.type (native rows' raw.type is only the coarse kind). */
+export function storedActivity(row: { activity?: string | null; source?: string | null; raw_type?: string | null }): string | null {
+  return row.activity || (row.source === "hae_csv" ? row.raw_type || null : null);
+}
 
 /** What to call a Watch workout on screen. */
 export function watchLabel(w: Pick<WatchWorkout, "type" | "activity">): string {
@@ -793,6 +805,124 @@ export function weekMix(
   };
 }
 
+export type DayItem = {
+  label: string;
+  minutes: number | null;
+  /** Which row it fills: strength, aerobic (runs included), or neither. */
+  kind: "strength" | "aerobic" | "other";
+};
+
+export type WeekDay = {
+  date: string;
+  /** "Mon" … "Sun" */
+  dow: string;
+  items: DayItem[];
+  isToday: boolean;
+  isFuture: boolean;
+};
+
+const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/**
+ * What each day of one Monday–Sunday week was, for the day strip on the week
+ * card. Built by the same rules as weekMix: Watch workouts that are a same-day
+ * Volt log of the same kind are left out, and an item's kind is the row it
+ * fills (a yoga class fills none, but the day still moved).
+ */
+export function weekDays(
+  logs: LogRow[],
+  weekStart: string,
+  now: Date = new Date(),
+  watch: WatchWorkout[] = [],
+  labels: Partial<Record<string, string>> = {},
+): WeekDay[] {
+  const todayIso = isoLocal(now);
+  const start = new Date(weekStart + "T12:00:00");
+  const dates = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(start);
+    d.setDate(d.getDate() + i);
+    return isoLocal(d);
+  });
+  const inWeek = new Set(dates);
+  const byDay = new Map<string, DayItem[]>(dates.map((d) => [d, []]));
+  const ordered = logs
+    .filter((l) => inWeek.has(l.logged_at))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  for (const r of ordered) {
+    const items = byDay.get(r.logged_at)!;
+    if (isSessionLog(r)) {
+      const key = r.data.sessionKey as SessionKey;
+      items.push({
+        // Same order as the log view: a past session keeps the name it had.
+        label: r.data.sessionLabel || SESSIONS[key]?.label || labels[key] || key,
+        minutes: r.data.durationMin ?? null,
+        kind: STRENGTH_KEYS.has(key) ? "strength" : "other",
+      });
+    } else if (isRunLog(r)) {
+      const mi = Number(r.data.run_dist);
+      items.push({ label: Number.isFinite(mi) && mi > 0 ? `Run ${mi} mi` : "Run", minutes: null, kind: "aerobic" });
+    } else if (isXtrainLog(r)) {
+      const minutes = Number(r.data.duration);
+      items.push({
+        label: isWatchOnlyStrength(r.data) ? "Strength" : r.data.modality || "Cross-training",
+        minutes: Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes) : null,
+        kind: isWatchOnlyStrength(r.data) ? "strength" : AEROBIC_RE.test(r.data.modality) ? "aerobic" : "other",
+      });
+    }
+  }
+  const watchInWeek = watchNotLogged(logs, watch.filter((w) => inWeek.has(w.date))).sort((a, b) =>
+    (a.startedAt ?? "").localeCompare(b.startedAt ?? ""),
+  );
+  for (const w of watchInWeek) {
+    const kind = watchKind(w);
+    byDay.get(w.date)!.push({
+      label: watchLabel(w),
+      minutes: w.minutes ? Math.round(w.minutes) : null,
+      kind: kind === "run" ? "aerobic" : kind,
+    });
+  }
+  return dates.map((date, i) => ({
+    date,
+    dow: DOW[i],
+    items: byDay.get(date)!,
+    isToday: date === todayIso,
+    isFuture: date > todayIso,
+  }));
+}
+
+/** The mark in a day's box: S if it held a lift, A if aerobic work, both
+ *  ("S A") on a day with both, else the first letter of what it was (Y for
+ *  yoga, Sa for sauna) in outline. Null on a day with nothing. The rows count sessions, so
+ *  two walks in a day add 2 to Aerobic and still show one A. */
+export function dayGlyph(day: WeekDay): { letter: string; counted: boolean } | null {
+  if (!day.items.length) return null;
+  const marks = [
+    day.items.some((i) => i.kind === "strength") ? "S" : null,
+    day.items.some((i) => i.kind === "aerobic") ? "A" : null,
+  ].filter(Boolean);
+  if (marks.length) return { letter: marks.join(" "), counted: true };
+  // A name starting with S or A (Sauna) gets two letters, so it can't read
+  // as Strength or Aerobic.
+  const name = day.items[0].label.trim();
+  const first = (name[0] ?? "•").toUpperCase();
+  return { letter: first === "S" || first === "A" ? first + (name[1] ?? "").toLowerCase() : first, counted: false };
+}
+
+/** "Yoga 20m + 35m", "Full Body A 52m · Yoga 20m": same names grouped. */
+export function dayLine(day: WeekDay): string {
+  const groups = new Map<string, (number | null)[]>();
+  for (const i of day.items) groups.set(i.label, [...(groups.get(i.label) ?? []), i.minutes]);
+  return [...groups.entries()]
+    .map(([label, mins]) => {
+      const known = mins.filter((m): m is number => m != null);
+      const extra = mins.length - known.length;
+      const times = known.map((m) => `${m}m`).join(" + ");
+      const count = !known.length && mins.length > 1 ? ` ×${mins.length}` : extra && known.length ? ` +${extra}` : "";
+      return `${label}${times ? ` ${times}` : ""}${count}`;
+    })
+    .join(" · ");
+}
+
 /** Every week from the earliest log to now, newest first — for the history list. */
 export function listWeekSummaries(logs: LogRow[], now: Date = new Date(), watch: WatchWorkout[] = []): WeekMix[] {
   const current = weekMonday(0, now);
@@ -894,7 +1024,10 @@ export function nextMove(
     };
   }
   if (c.aerobicDone < c.zone2Min) {
-    return { tag: "easy", text: "Room for one more easy aerobic day — bike, swim, or a walk." };
+    return {
+      tag: "easy",
+      text: `Room for ${c.aerobicDone === 0 ? "an" : "one more"} easy aerobic day: bike, swim, or a walk.`,
+    };
   }
   return null; // week's in good shape; say nothing rather than manufacture a nudge
 }

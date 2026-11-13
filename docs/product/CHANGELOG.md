@@ -3,6 +3,50 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-12 · v6.7 — The week card names each day (BUILT, not live)
+
+Hannah: Today said she'd moved a day, but This week showed it in no row. The
+day was Wednesday's two Watch Yoga classes. Yoga counts as a day moved and
+toward neither Strength nor Aerobic (their average heart rate, 86–116, is
+well under easy aerobic work), and the card had no place for anything else.
+She picked direction C of three mocked up: a day strip.
+
+- **Day strip on This week.** Seven boxes, Mon–Sun, above the rows: a filled
+  S for a lift, a filled A for aerobic work (runs included), "S A" for both,
+  and the first letter of anything else in outline (Y for yoga; "Sa" for a
+  sauna, so it can't pass for Strength). Each moved day gets a line:
+  "Wed · Yoga 20m + 35m". Built by the same rules as the counts, so a day
+  that adds to a row shows its mark. The rows count sessions and the strip
+  counts days: two walks in a day are Aerobic 2 and one A.
+- **Today's tile** says "Day moved" for 1.
+- **Coach's week review** on Progress no longer says "Nothing logged this
+  week yet" when the Watch recorded something.
+- **Share this week** lists Watch workouts with the logs, in date order.
+- **Copy coach summary** no longer prints "Nothing logged." above a list of
+  Watch workouts, and the Watch list and floor use the same dedupe as
+  History.
+- **See all weeks** caps Rest at 1 like the card.
+- **NEXT nudge** says "Room for an easy aerobic day" until there's been one.
+- **Watch lifts count once a day toward the floor** on every surface
+  (decisions.md); two same-day Watch lifts read 2 on the floor before.
+- **Coach context** tags each Watch workout with how the card counted it
+  ("counts as Aerobic", "a day moved, not Strength or Aerobic").
+- **Imported workouts keep their names.** A Health Auto Export import's
+  original name (Pilates, Cross Training) is used when there's no Watch name.
+
+Checked: 127 tests pass (strip, glyphs, dedupe, floor once a day, imported
+names, nudge wording); tsc clean; lint at the 16 existing errors. Reviewed by
+3 reviewers with 2 skeptics per finding, then a checker tried to break the
+fixes; every upheld finding is fixed. In the app at phone width: this week
+shows Wed and Thu as outlined Y with "Yoga 20m + 35m" and "Yoga 150m"; the
+week of Aug 3–9 shows S, A, "S A" (lift and run) and "Sa" (sauna) with
+Strength 2/2, Aerobic 2/3.
+
+Not changed, for Hannah: the program-review prompt (coach-analysis.ts) still
+says strength "target ~4-5" and flags under 3 lifts a week against a
+lean-mass threshold; the plan says 2 a week. That's clinical, so it waits on
+her.
+
 ## 2026-11-12 · v6.6 — Watch workouts in the app; push in the iPhone app (LIVE)
 
 Hannah: "I don't see any of my Watch workouts reflected in the app", and the

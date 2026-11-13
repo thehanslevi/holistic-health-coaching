@@ -34,8 +34,17 @@ export async function getOrCreateWeeklyReview(
     .lte("logged_at", weekEndISO);
   if (error) throw new Error(error.message);
   const logs = (data ?? []) as Pick<LogRow, "id">[];
+  // A week the Watch recorded is not an empty week (Today counts it as moved).
+  const { count: watchCount, error: watchError } = await db
+    .from("hrl_workouts")
+    .select("uuid", { count: "exact", head: true })
+    .is("log_id", null)
+    .neq("status", "dismissed")
+    .gte("local_date", week)
+    .lte("local_date", weekEndISO);
+  if (watchError) throw new Error(watchError.message);
 
-  if (logs.length === 0) {
+  if (logs.length === 0 && !watchCount) {
     return {
       content: "Nothing logged this week yet. The review writes itself as you train.",
       week,

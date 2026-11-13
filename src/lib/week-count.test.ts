@@ -190,3 +190,83 @@ test("Today's floor and the week count agree on a Core training lift", async () 
   assert.equal(floor.done, weekMix([], MON, NOW, w).strengthDone);
 });
 
+
+// ── The day strip on the week card (2026-11-12) ──────────────────────────────
+import { dayGlyph, dayLine, weekDays } from "./analytics.ts";
+
+const yoga = (date: string, min: number, at: string): WatchWorkout => ({
+  key: `${date}-${at}`, date, type: "other", activity: "Yoga", minutes: min, startedAt: `${date}T${at}:00Z`,
+});
+
+test("her week of Nov 9: Wednesday's two yoga classes are named, in outline; the rest is empty or still to come", () => {
+  const days = weekDays([], MON, NOW, [yoga("2026-11-11", 35, "19:17"), yoga("2026-11-11", 20, "18:23")]);
+  assert.deepEqual(days.map((d) => d.dow), ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+  const wed = days[2];
+  assert.equal(dayLine(wed), "Yoga 20m + 35m"); // in the order they happened
+  assert.deepEqual(dayGlyph(wed), { letter: "Y", counted: false });
+  assert.equal(dayGlyph(days[0]), null);
+  assert.equal(days[3].isToday, true);
+  assert.equal(days[4].isFuture, true);
+});
+
+test("a lift fills the S box; a Watch lift the same day is that lift, not a second line", () => {
+  const days = weekDays([lift("2026-11-10")], MON, NOW, [named("2026-11-10", "strength", "Strength")], { A: "Full Body A" });
+  assert.equal(dayLine(days[1]), "Full Body A");
+  assert.deepEqual(dayGlyph(days[1]), { letter: "S", counted: true });
+});
+
+test("a run or a walk fills A; yoga logged in Volt and on the Watch is one line", () => {
+  const run = { id: "r", logged_at: "2026-11-09", created_at: "2026-11-09T18:00:00Z", kind: "run", data: { date: "2026-11-09", run_dist: "3.1" } } as unknown as LogRow;
+  const days = weekDays(
+    [run, xtrain("2026-11-10", "Yoga", { duration: "45" })],
+    MON,
+    NOW,
+    [named("2026-11-10", "other", "Yoga")],
+  );
+  assert.equal(dayLine(days[0]), "Run 3.1 mi");
+  assert.deepEqual(dayGlyph(days[0]), { letter: "A", counted: true });
+  assert.equal(dayLine(days[1]), "Yoga 45m");
+  assert.equal(dayGlyph(days[1])?.counted, false);
+});
+
+test("every day that adds to a row shows its mark: S for Strength, A for Aerobic, both on a day with both", () => {
+  const watchW = [named("2026-11-09", "walking", "Walk"), named("2026-11-10", "walking", "Walk"), named("2026-11-10", "walking", "Walk"), yoga("2026-11-11", 20, "18:23")];
+  const logsW = [lift("2026-11-10")];
+  const days = weekDays(logsW, MON, NOW, watchW);
+  const mix = weekMix(logsW, MON, NOW, watchW);
+  assert.equal(dayGlyph(days[1])?.letter, "S A"); // lift and two walks on Tuesday
+  assert.equal(dayGlyph(days[0])?.letter, "A");
+  assert.equal(days.filter((d) => d.items.length).length, mix.activeDays);
+  // Rows count sessions, the strip counts days: Strength 1, Aerobic 3, A on 2 days.
+  assert.equal(mix.strengthDone, days.filter((d) => dayGlyph(d)?.letter.includes("S")).length);
+  assert.equal(mix.aerobicDone, 3);
+  assert.equal(days.filter((d) => dayGlyph(d)?.letter.includes("A")).length, 2);
+});
+
+test("two Watch lifts on one day count once toward the floor, as on the week card", async () => {
+  const { weeklyFloor } = await import("./schedule.ts");
+  const w = [named("2026-11-11", "strength", "Functional strength"), named("2026-11-11", "other", "Core training")];
+  const floor = weeklyFloor({ logs: [], weekStart: MON, watchStrength: w.map((x) => ({ key: x.key, date: x.date })) });
+  assert.equal(floor.done, 1);
+  assert.equal(weekMix([], MON, NOW, w).strengthDone, 1);
+});
+
+test("an imported workout keeps the name Health Auto Export gave it", async () => {
+  const { storedActivity } = await import("./analytics.ts");
+  assert.equal(storedActivity({ activity: null, source: "hae_csv", raw_type: "Pilates" }), "Pilates");
+  assert.equal(storedActivity({ activity: null, source: "healthkit", raw_type: "other" }), null); // native raw.type is the coarse kind
+  assert.equal(storedActivity({ activity: "Yoga", source: "healthkit", raw_type: "other" }), "Yoga");
+});
+
+test("the aerobic nudge says 'an' before the first one, 'one more' after", () => {
+  const none = nextMove(cycle({ strengthDone: 1, lastStrengthAt: "2026-11-14T07:00:00", zone2Min: 2, aerobicDone: 0 }), new Date("2026-11-15T10:00:00"), { label: "Full Body B" });
+  assert.equal(none?.text, "Room for an easy aerobic day: bike, swim, or a walk.");
+  const one = nextMove(cycle({ strengthDone: 1, lastStrengthAt: "2026-11-14T07:00:00", zone2Min: 2, aerobicDone: 1 }), new Date("2026-11-15T10:00:00"), { label: "Full Body B" });
+  assert.equal(one?.text, "Room for one more easy aerobic day: bike, swim, or a walk.");
+});
+
+test("a sauna can't pass for Strength: an S or A name gets two letters, in outline", () => {
+  const days = weekDays([xtrain("2026-11-09", "Sauna", { duration: "45" })], MON, NOW);
+  assert.deepEqual(dayGlyph(days[0]), { letter: "Sa", counted: false });
+});
+

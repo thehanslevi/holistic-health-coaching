@@ -13,7 +13,7 @@ import {
   type SessionKey,
   type Tier,
 } from "@/lib/program";
-import { activeDaysInWindow, watchKind, watchLabel, watchNotLogged } from "@/lib/analytics";
+import { activeDaysInWindow, storedActivity, watchKind, watchLabel, watchNotLogged } from "@/lib/analytics";
 import { isStrengthLog, nextWorkout, type ScheduleMove } from "@/lib/schedule";
 import { restartStatus, restartStatusText } from "@/lib/restart";
 import { planConfigOf } from "@/lib/plan";
@@ -96,6 +96,29 @@ function medianOf(ns: number[]): number {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
+/** How the week card counts each kind of Watch workout (analytics.weekMix). */
+const CARD_COUNT: Record<ReturnType<typeof watchKind>, string> = {
+  strength: "counts as Strength",
+  run: "counts as Aerobic",
+  aerobic: "counts as Aerobic",
+  other: "a day moved, not Strength or Aerobic",
+};
+
+/** Each Watch workout with how the card counted it. Watch strength counts once
+ *  a day, so a second Watch lift that day says so. */
+function cardNotes(watch: { date: string; type: string; activity?: string | null; min: number }[]): string[] {
+  const liftDays = new Set<string>();
+  return watch.map((w) => {
+    const kind = watchKind(w);
+    let note = CARD_COUNT[kind];
+    if (kind === "strength") {
+      if (liftDays.has(w.date)) note = "same day as another Watch lift; Strength counted once";
+      liftDays.add(w.date);
+    }
+    return `${w.date.slice(5).replace("-", "/")} ${watchLabel(w)} ${w.min}m (${note})`;
+  });
+}
+
 export async function buildCoachCore(): Promise<string> {
   const db = supabase();
   const monday = mondayOf();
@@ -148,7 +171,7 @@ export async function buildCoachCore(): Promise<string> {
       // recorded read as empty.
       db
         .from("hrl_workouts")
-        .select("type, started_at, local_date, duration_s, activity:raw->>activity")
+        .select("type, started_at, local_date, duration_s, source, activity:raw->>activity, raw_type:raw->>type")
         .is("log_id", null)
         .neq("status", "dismissed")
         .gte("started_at", `${daysAgoISO(21)}T00:00:00Z`)
@@ -174,11 +197,11 @@ export async function buildCoachCore(): Promise<string> {
   // are a same-day Volt log of the same kind (the weekly-floor rule).
   const watch = watchNotLogged(
     (recentRes.data ?? []) as unknown as LogRow[],
-    ((watchRes.data ?? []) as unknown as { type: string; started_at: string; local_date: string | null; duration_s: number | null; activity: string | null }[]).map(
+    ((watchRes.data ?? []) as unknown as { type: string; started_at: string; local_date: string | null; duration_s: number | null; source: string | null; activity: string | null; raw_type: string | null }[]).map(
       (w) => ({
         date: w.local_date ?? todayISO(new Date(w.started_at)),
         type: w.type,
-        activity: w.activity,
+        activity: storedActivity(w),
         min: Math.round((w.duration_s ?? 0) / 60),
       }),
     ),
@@ -194,7 +217,7 @@ export async function buildCoachCore(): Promise<string> {
       sessions.length ? ` (${sessions.map((s) => s.session_key).filter(Boolean).join(", ")})` : ""
     }, ${runs.length} run(s), ${xtrain.length} cross-training.${
       watchWeek.length
-        ? ` Recorded by the Watch with no Volt log: ${watchWeek.map((w) => `${md(w.date)} ${watchLabel(w)} ${w.min}m`).join(", ")}. These count as activity (Watch-only strength counts once toward the weekly floor); don't call the week empty.`
+        ? ` Recorded by the Watch with no Volt log: ${cardNotes(watchWeek).join(", ")}. These count as activity (Watch-only strength counts once a day toward the weekly floor); don't call the week empty. The note after each is how her week card counted it.`
         : ""
     }`,
   ];

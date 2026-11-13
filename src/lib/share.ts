@@ -8,6 +8,7 @@ import { getResolvedProgram } from "@/lib/program-server";
 import { getActivePhase } from "@/lib/phases";
 import { phaseLabel } from "@/lib/phase-format";
 import { supabase } from "@/lib/supabase";
+import { storedActivity, watchLabel, watchNotLogged, type WatchWorkout } from "@/lib/analytics";
 import {
   isRunLog,
   isSessionLog,
@@ -78,7 +79,7 @@ export async function buildWeeklyShareText(): Promise<{ text: string; week: stri
   weekEndD.setDate(weekEndD.getDate() + 6);
   const weekEnd = weekEndD.toISOString().slice(0, 10);
 
-  const [logsRes, healthRes, checkinRes, recoveryRes, review, phase, sessions] = await Promise.all([
+  const [logsRes, healthRes, checkinRes, recoveryRes, review, phase, sessions, watchRes] = await Promise.all([
     db
       .from("hrl_logs")
       .select("*")
@@ -91,6 +92,15 @@ export async function buildWeeklyShareText(): Promise<{ text: string; week: stri
     getOrCreateWeeklyReview(),
     getActivePhase(),
     getResolvedProgram(),
+    // Watch workouts with no Volt log behind them: a report that leaves them
+    // out calls a week the Watch recorded empty.
+    db
+      .from("hrl_workouts")
+      .select("uuid, type, local_date, started_at, duration_s, distance_mi, source, activity:raw->>activity, raw_type:raw->>type")
+      .is("log_id", null)
+      .neq("status", "dismissed")
+      .gte("local_date", week)
+      .lte("local_date", weekEnd),
   ]);
 
   const logs = (logsRes.data ?? []) as LogRow[];
@@ -109,16 +119,53 @@ export async function buildWeeklyShareText(): Promise<{ text: string; week: stri
 
   // Training
   const trained = logs.filter((l) => isSessionLog(l) || isRunLog(l) || isXtrainLog(l));
+  const watchRows = (watchRes.data ?? []) as unknown as {
+    uuid: string;
+    type: string;
+    local_date: string;
+    started_at: string;
+    duration_s: number | null;
+    distance_mi: number | null;
+    source: string | null;
+    activity: string | null;
+    raw_type: string | null;
+  }[];
+  const watch = watchNotLogged(
+    logs,
+    watchRows.map(
+      (w): WatchWorkout => ({
+        key: w.uuid,
+        date: w.local_date,
+        type: w.type,
+        minutes: Math.round((w.duration_s ?? 0) / 60),
+        distanceMi: w.distance_mi,
+        activity: storedActivity(w),
+        startedAt: w.started_at,
+      }),
+    ),
+  );
   parts.push("");
   parts.push("── TRAINING ──");
-  if (trained.length === 0) {
+  if (trained.length === 0 && watch.length === 0) {
     parts.push("No sessions logged this week.");
   } else {
-    for (const row of logs) {
-      if (isSessionLog(row)) parts.push(formatSession(row, sessions));
-      else if (isRunLog(row)) parts.push(formatRun(row.data));
-      else if (isXtrainLog(row)) parts.push(formatXtrain(row.data));
+    const lines: { date: string; at: string; text: string }[] = [];
+    for (const row of trained) {
+      const text = isSessionLog(row)
+        ? formatSession(row, sessions)
+        : isRunLog(row)
+          ? formatRun(row.data)
+          : isXtrainLog(row)
+            ? formatXtrain(row.data)
+            : "";
+      lines.push({ date: row.logged_at, at: row.created_at, text });
     }
+    for (const w of watch) {
+      const mi = w.distanceMi ? `, ${w.distanceMi} mi` : "";
+      lines.push({ date: w.date, at: w.startedAt ?? "", text: `${shortDay(w.date)}  ${watchLabel(w)} — ${w.minutes} min${mi} (Watch, not logged in Volt)` });
+    }
+    lines.sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at));
+    for (const l of lines) parts.push(l.text);
   }
 
   // Recovery & health

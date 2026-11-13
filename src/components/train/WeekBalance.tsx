@@ -1,13 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { computeCycle, nextMove, weekMix, weekMonday } from "@/lib/analytics";
+import { computeCycle, dayGlyph, dayLine, nextMove, weekDays, weekMix, weekMonday, weekRange, type WeekDay } from "@/lib/analytics";
 import { ROLLING_TARGETS, todayISO } from "@/lib/program";
 import { nextWorkout } from "@/lib/schedule";
 import { useApp } from "@/components/AppShell";
 import HistoryOverlay from "@/components/today/HistoryOverlay";
 
 // Weekly training mix — the shape she trains in, not a rolling-adherence grade.
+// The day strip says what each moved day was, so a day that fills no row (a
+// yoga class) is still visible: S fills Strength, A fills Aerobic, anything
+// else shows its own first letter in outline.
 // Each modality shows its dose filling against her usual mix (no SHORT/MET
 // scoring). The ‹ › pager steps back through calendar weeks; "See all weeks"
 // opens the full history. The goal-aware NEXT nudge only shows for this week.
@@ -21,6 +24,9 @@ export default function WeekBalance() {
 
   const mix = weekMix(logs, weekMonday(offset), new Date(), watch);
   const isCurrent = offset === 0;
+  const labels = Object.fromEntries(Object.entries(sessions).map(([k, s]) => [k, s.label]));
+  const days = weekDays(logs, weekMonday(offset), new Date(), watch, labels);
+  const moved = days.filter((d) => d.items.length);
 
   // NEXT is forward-looking — compute it from the current week only, blending the
   // rolling rotation (which session is next) with this week's actual counts.
@@ -80,9 +86,26 @@ export default function WeekBalance() {
               </button>
             </div>
             <span className="num text-[11px] text-faint">
-              {isCurrent ? `moved ${mix.activeDays} day${mix.activeDays === 1 ? "" : "s"} so far` : `moved ${mix.activeDays} of 7 days`}
+              {isCurrent ? weekRange(mix.weekStart) : `moved ${mix.activeDays} of 7 days`}
             </span>
           </div>
+
+          <div className="grid grid-cols-7 gap-1">
+            {days.map((d) => (
+              <DayCell key={d.date} day={d} />
+            ))}
+          </div>
+          {moved.length > 0 && (
+            <div className="mt-2.5 flex flex-col gap-1">
+              {moved.map((d) => (
+                <div key={d.date} className="flex gap-2 text-[12px] leading-snug">
+                  <span className="num text-faint w-8 shrink-0">{d.dow}</span>
+                  <span className="text-muted min-w-0">{dayLine(d)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="h-4" />
 
           <div className="flex flex-col gap-3">
             {rows.map((r) => {
@@ -134,5 +157,32 @@ export default function WeekBalance() {
 
       {historyOpen && <HistoryOverlay onClose={() => setHistoryOpen(false)} />}
     </>
+  );
+}
+
+function DayCell({ day }: { day: WeekDay }) {
+  const g = dayGlyph(day);
+  const box = g
+    ? g.counted
+      ? "bg-accent text-accent-ink"
+      : "border border-accent text-accent"
+    : day.isFuture
+      ? "border border-dashed border-line"
+      : day.isToday
+        ? "border border-dashed border-line-strong"
+        : "border border-line";
+  const said = g ? dayLine(day) : day.isFuture ? "still to come" : day.isToday ? "nothing yet today" : "rest";
+  return (
+    <div className="text-center" role="img" aria-label={`${day.dow}: ${said}`}>
+      <div aria-hidden className={`num text-[10px] ${day.isToday ? "text-ink" : g ? "text-accent" : "text-faint"}`}>{day.dow[0]}</div>
+      {/* .display uppercases; keep "Sa" (sauna) from reading as "SA". */}
+      <div
+        aria-hidden
+        style={{ textTransform: "none" }}
+        className={`mt-1 h-[22px] flex items-center justify-center display text-[12px] leading-none whitespace-nowrap ${box}`}
+      >
+        {g?.letter}
+      </div>
+    </div>
   );
 }
