@@ -3,7 +3,7 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
-## 2026-11-12 · v6.7 — The week card names each day (BUILT, not live)
+## 2026-11-12 · v6.7 — The week card names each day (LIVE)
 
 Hannah: Today said she'd moved a day, but This week showed it in no row. The
 day was Wednesday's two Watch Yoga classes. Yoga counts as a day moved and
@@ -41,6 +41,11 @@ fixes; every upheld finding is fixed. In the app at phone width: this week
 shows Wed and Thu as outlined Y with "Yoga 20m + 35m" and "Yoga 150m"; the
 week of Aug 3–9 shows S, A, "S A" (lift and run) and "Sa" (sauna) with
 Strength 2/2, Aerobic 2/3.
+
+**Status: live since 2026-11-12** (deployment hrl-8y8t4foru, commit 1d11791,
+at Hannah's go). Checked on production: the app loads, /api/workouts returns
+this week's three Yoga sessions with names, and the live code includes the
+strip.
 
 Not changed, for Hannah: the program-review prompt (coach-analysis.ts) still
 says strength "target ~4-5" and flags under 3 lifts a week against a
