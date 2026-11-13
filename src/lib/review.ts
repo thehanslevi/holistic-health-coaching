@@ -58,7 +58,7 @@ export async function getOrCreateWeeklyReview(
     maxTokens: 16000,
     prompt: `Write my weekly review as my coach. The week is ${week} to ${weekEndISO}.
 
-Go and do the work first. Nothing has been pre-analysed for you and nothing should be — read what you actually need. At minimum that means this week's sessions, how the lifts you care about are really tracking over a window long enough to mean something, how my joints answered any running, and my recovery against my own computed baseline. Look up whatever else the week raises. Several lookups is normal and expected.
+Go and do the work first. Nothing has been pre-analysed for you and nothing should be — read what you actually need. At minimum that means this week's sessions, how the lifts you care about are really tracking over a window long enough to mean something, my next-morning stairs answers and symptoms after A and B (say plainly when they weren't answered), any easy aerobic work (mention running only if I ran), and my recovery against my own computed baseline. Look up whatever else the week raises. Several lookups is normal and expected.
 
 Check your open decisions. If one's review trigger has been met, verify it against the data and close it with what actually happened — including if it didn't work. If this review lands on a call you'll hold me to next week, record it.
 
