@@ -47,7 +47,9 @@ export default function ProgramReview({ onClose }: { onClose: () => void }) {
       {loading && !content ? (
         <div className="py-10 flex flex-col items-center gap-3">
           <Dots />
-          <div className="text-[12px] text-faint">Reading your whole program…</div>
+          <div className="text-[12px] text-faint text-center">
+            Your coach is reading the plan and your training. This can take a minute or two.
+          </div>
         </div>
       ) : error ? (
         <div>
@@ -60,8 +62,8 @@ export default function ProgramReview({ onClose }: { onClose: () => void }) {
         <div className="coach-md text-[14px] leading-relaxed text-muted [&_p]:mb-3 [&_ul]:mb-3 [&_ul]:pl-4 [&_ul]:list-disc [&_ol]:mb-3 [&_ol]:pl-5 [&_ol]:list-decimal [&_li]:mb-2 [&_strong]:text-ink [&_h1]:hidden [&_h2]:display [&_h2]:text-[15px] [&_h2]:text-ink [&_h2]:mb-2 [&_h2]:mt-4">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
           <div className="text-[11px] text-faint mt-6 border-t border-line pt-3">
-            These are recommendations, not changes. Adjust targets in a session, or ask your coach
-            to talk any of these through.
+            Nothing here changes your plan. To make one of these, edit the plan under Plans or ask the
+            coach in chat.
           </div>
         </div>
       ) : null}

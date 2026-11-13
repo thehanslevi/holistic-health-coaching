@@ -1,20 +1,33 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { NextRequest, NextResponse } from "next/server";
 import { checkAuth, errorResponse } from "@/lib/auth";
-import { buildCoachAnalysis } from "@/lib/coach-analysis";
-import { readHealthRow } from "@/lib/sleep";
-import { decisionsBlock, fetchOpenDecisions } from "@/lib/coach-context";
-import { ACTIVE_SESSIONS, SESSIONS } from "@/lib/program";
+import type { Violation } from "@/lib/brief-guard";
+import { runCoach, type CoachRun } from "@/lib/coach-run";
+import { COACH_UNATTENDED_TOOLS } from "@/lib/coach-tools";
+import { getActivePlanConfig, getResolvedProgram } from "@/lib/program-server";
+import {
+  buildReviewPrompt,
+  cacheMatches,
+  countRotationSessions,
+  firstWeeksLine,
+  formatPlanForReview,
+  guardReview,
+  pickBetter,
+  retryPrompt,
+  type ProgramReviewInputs,
+} from "@/lib/program-review";
 import { supabase } from "@/lib/supabase";
-import { SYSTEM_PROMPT } from "@/lib/system-prompt";
-import { isSessionLog, type HealthRow, type LogRow, type ProgramOverride } from "@/lib/types";
+import type { LogRow } from "@/lib/types";
 import { todayISO } from "@/lib/day";
 
-const client = new Anthropic();
+// The coach reads before it writes, and a retry can follow a guarded draft:
+// two full runs with lookups can pass the platform default.
+export const maxDuration = 300;
 
-// Coach-driven PROGRAM DESIGN review: looks at the whole program against her
-// goals and recommends structural changes (add / swap / drop exercises), not
-// weight bumps. Cached per day in hrl_briefs (kind=program_review); ?refresh=1
+// Coach-driven PROGRAM DESIGN review: the live plan against this phase and her
+// long-term goals, structural changes only (add / swap / drop / cut back), never
+// load. Same coach, model and tools as the brief and weekly review.
+// Cached per day in hrl_briefs (kind=program_review) for the plan as it stood:
+// editing or undoing the plan, or switching plans, invalidates it. ?refresh=1
 // regenerates.
 export async function GET(req: NextRequest) {
   const unauthorized = checkAuth(req);
@@ -25,93 +38,105 @@ export async function GET(req: NextRequest) {
     const today = todayISO();
     const refresh = new URL(req.url).searchParams.get("refresh") === "1";
 
+    const { data: phase } = await db
+      .from("hrl_phases")
+      .select("id, focus, activated_on, started_on")
+      .eq("status", "active")
+      .maybeSingle();
+    const phaseId = (phase?.id as string | undefined) ?? null;
+
+    // Undo marks rows reverted instead of adding one, so the newest LIVE row is
+    // what names the plan's current state.
+    let changeId: string | null = null;
+    if (phaseId) {
+      const { data } = await db
+        .from("hrl_program_changes")
+        .select("id")
+        .eq("phase_id", phaseId)
+        .is("reverted_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      changeId = (data?.[0]?.id as string | undefined) ?? null;
+    }
+
     if (!refresh) {
       const { data } = await db
         .from("hrl_briefs")
-        .select("content")
+        .select("content, inputs")
         .eq("brief_date", today)
         .eq("kind", "program_review")
         .maybeSingle();
-      if (data) return NextResponse.json({ content: data.content, cached: true });
-    }
-
-    const trendSince = new Date();
-    trendSince.setDate(trendSince.getDate() - 28);
-    const [ovrRes, logsRes, healthRes, decisions] = await Promise.all([
-      db.from("hrl_program_overrides").select("*"),
-      db
-        .from("hrl_logs")
-        .select("*")
-        .gte("logged_at", trendSince.toISOString().slice(0, 10))
-        .order("logged_at", { ascending: false })
-        .limit(80),
-      db.from("hrl_health").select("*").order("date", { ascending: false }).limit(21),
-      fetchOpenDecisions(db),
-    ]);
-
-    const overrides = new Map(
-      ((ovrRes.data ?? []) as ProgramOverride[]).map((o) => [o.exercise_id, o]),
-    );
-    const logs = (logsRes.data ?? []) as LogRow[];
-    const health = ((healthRes.data ?? []) as HealthRow[]).map(readHealthRow);
-    const analysis = buildCoachAnalysis(logs, health);
-
-    // The full current program — every circuit and exercise, override-aware.
-    const program: string[] = [];
-    for (const sk of ACTIVE_SESSIONS) {
-      const s = SESSIONS[sk];
-      program.push(`\n${s.label} (${sk}) — ${s.subtitle}:`);
-      for (const ex of s.exercises) {
-        const target = overrides.get(ex.id)?.target ?? ex.target;
-        const load = ex.weighted !== false ? `, target ${target}` : "";
-        const note = ex.note ? `  [${ex.note.slice(0, 160)}]` : "";
-        program.push(`  - ${ex.name}: ${ex.sets} x ${ex.reps}${load}${note}`);
+      if (data?.content && cacheMatches(data.inputs, phaseId, changeId)) {
+        return NextResponse.json({ content: data.content, cached: true });
       }
     }
 
-    // Which exercises she actually trains (so the review can flag dead weight).
-    const logged = new Set<string>();
-    for (const row of logs) {
-      if (!isSessionLog(row)) continue;
-      for (const k of Object.keys(row.data.sets)) logged.add(k.replace(/_s\d+$/, ""));
+    const startedOn = ((phase?.activated_on as string | null | undefined) ?? (phase?.started_on as string | undefined) ?? today).slice(0, 10);
+    const [sessions, { name, config }, logsRes] = await Promise.all([
+      getResolvedProgram(),
+      getActivePlanConfig(),
+      db
+        .from("hrl_logs")
+        .select("id, logged_at, kind, session_key, data, created_at")
+        .eq("kind", "session")
+        .gte("logged_at", startedOn),
+    ]);
+    if (logsRes.error) throw new Error(logsRes.error.message);
+    const rotationLogged = countRotationSessions((logsRes.data ?? []) as LogRow[], config, startedOn);
+
+    const extraContext = formatPlanForReview({
+      name,
+      focus: (phase?.focus as string | null | undefined) ?? null,
+      startedOn,
+      sessions,
+      config,
+      rotationLogged,
+    });
+    const prompt = buildReviewPrompt(config, firstWeeksLine({ today, startedOn, rotationLogged, config }));
+    const run = (p: string) => runCoach({ tools: COACH_UNATTENDED_TOOLS, maxTokens: 16000, prompt: p, extraContext });
+
+    // Guard before anything is saved, like the brief: one retry with the
+    // violations named; a second miss keeps the better draft, violations stored.
+    const first = await run(prompt);
+    const firstViolations = guardReview(first.text);
+    let kept: { run: CoachRun; text: string; violations: Violation[] } = {
+      run: first,
+      text: first.text,
+      violations: firstViolations,
+    };
+    if (firstViolations.length) {
+      try {
+        const second = await run(retryPrompt(prompt, first.text, firstViolations));
+        kept = pickBetter(kept, { run: second, text: second.text, violations: guardReview(second.text) });
+      } catch (e) {
+        // A failed retry shouldn't cost her the draft she already waited for.
+        console.error("[program-review] retry failed", e instanceof Error ? e.message : e);
+      }
     }
 
-    const open = decisionsBlock(decisions);
-    const system: Anthropic.TextBlockParam[] = [
-      { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-    ];
-    if (open) system.push({ type: "text", text: open });
-
-    const response = await client.messages.create({
-      model: "claude-sonnet-4-6",
-      max_tokens: 700,
-      system,
-      messages: [
-        {
-          role: "user",
-          content: `Do a PROGRAM DESIGN REVIEW of my whole program against my goals. You know my goals and my constraints. This is structural, NOT a weight review, so do not tell me to add pounds to anything.
-
-Here is my full current program, every circuit and every exercise:
-${program.join("\n")}
-
-Exercises I have actually logged recently: ${[...logged].join(", ") || "none in the window"}.
-
-${analysis}
-
-Look at the structure against what I am training for: my first strict pull-up, a lean muscular athletic build, the hybrid strength-and-endurance rebuild, protecting muscle while I am on the medication, and my left knee and right ankle. Give me 3 to 5 concrete recommendations, most important first. For each: the specific structural change (an exercise to add and which day, one to swap, or one to drop or cut back) and one line on why it serves a specific goal. Respect every HOLD, cap, and joint note in the program above, and never recommend something that fights my knee or ankle. If a part of the program is already well built for a goal, say so instead of inventing a change. Be specific and plain, no filler. Obey the voice and banned-word rules in your instructions.`,
-        },
-      ],
-    });
-
-    const content =
-      response.content[0]?.type === "text" ? response.content[0].text.trim() : "";
+    const content = kept.text;
     if (content) {
-      await db
+      const inputs: ProgramReviewInputs = {
+        generated_at: kept.run.generated_at,
+        model: kept.run.model,
+        phase_id: phaseId,
+        change_id: changeId,
+        context: kept.run.context,
+        lookups: kept.run.lookups,
+        guard: {
+          first_draft_violations: firstViolations,
+          retried: firstViolations.length > 0,
+          final_violations: kept.violations,
+        },
+      };
+      const { error } = await db
         .from("hrl_briefs")
         .upsert(
-          { brief_date: today, kind: "program_review", readiness: null, content },
+          { brief_date: today, kind: "program_review", readiness: null, content, inputs },
           { onConflict: "brief_date,kind" },
         );
+      // She still gets the review she waited for; it just isn't cached.
+      if (error) console.error("[program-review] cache write failed", error.message);
     }
     return NextResponse.json({ content, cached: false });
   } catch (e) {
