@@ -386,8 +386,6 @@ export type TrainingCycle = {
   strengthTarget: number;
   /** Easy aerobic cross-training (Zone 2 bike/swim/etc.), NOT counting runs. */
   zone2Done: number;
-  zone2Min: number;
-  zone2Max: number;
   runsDone: number;
   runTarget: number;
   /** Total aerobic sessions = Zone 2 cross-training + runs (a run is aerobic too). */
@@ -493,8 +491,6 @@ export function computeCycle(logs: LogRow[], now: Date = new Date()): TrainingCy
     strengthDone,
     strengthTarget: ROLLING_TARGETS.strength,
     zone2Done,
-    zone2Min: ROLLING_TARGETS.zone2Min,
-    zone2Max: ROLLING_TARGETS.zone2Max,
     runsDone,
     runTarget: ROLLING_TARGETS.run,
     aerobicDone: zone2Done + runsDone,
@@ -945,8 +941,8 @@ export function nextMove(
       : from.getTime() > weekEnd.getTime()
         ? 0
         : 1 + Math.floor((weekEnd.getTime() - from.getTime()) / (minHours * 3_600_000));
-  // Nothing more fits this week: skip the lift nudge, but an easy aerobic day
-  // may still be what the week is missing.
+  // Nothing more fits this week: skip the lift nudge (and say nothing else;
+  // aerobic work has no target).
   if (c.strengthDone < c.strengthTarget && fits > 0) {
     const want = c.strengthTarget - c.strengthDone;
     const gap = Math.min(want, fits);
@@ -966,11 +962,6 @@ export function nextMove(
       text: gap < want ? `${count}${fitWord} this week: ${where}.` : `${count} ${gap === 1 ? "rounds" : "round"} out your week: ${where}.`,
     };
   }
-  if (c.aerobicDone < c.zone2Min) {
-    return {
-      tag: "easy",
-      text: `Room for ${c.aerobicDone === 0 ? "an" : "one more"} easy aerobic day: bike, swim, or a walk.`,
-    };
-  }
+  // No aerobic nudge: there's no aerobic target to fall short of (2026-11-12).
   return null; // week's in good shape; say nothing rather than manufacture a nudge
 }

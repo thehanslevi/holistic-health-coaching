@@ -428,9 +428,8 @@ export const SESSION_SEQUENCE: SessionKey[] = ["A", "B"];
 export const ROLLING_TARGETS = {
   /** Strength sessions per week: A or B at the gym, or H1 at home in its place. */
   strength: 2,
-  /** Easy aerobic (predominantly Zone 2) sessions per week. */
-  zone2Min: 2,
-  zone2Max: 3,
+  // No easy-aerobic target: Hannah removed it on 2026-11-12. Aerobic work is
+  // counted on the week card, not measured against a quota.
   /** Run progressions per week. Zero in the restart: runs stay out until ordinary
    *  stair descent feels steady, and come back through the coach, not a quota. */
   run: 0,

@@ -60,8 +60,6 @@ const cycle = (over: Partial<TrainingCycle>): TrainingCycle => ({
   strengthDone: 0,
   strengthTarget: 2,
   zone2Done: 0,
-  zone2Min: 0,
-  zone2Max: 3,
   runsDone: 0,
   runTarget: 0,
   aerobicDone: 0,
@@ -95,13 +93,9 @@ test("when the next session can't open before the week ends, say nothing about l
   assert.equal(m, null);
 });
 
-test("...but an easy aerobic day can still be suggested", () => {
-  const m = nextMove(
-    cycle({ strengthDone: 1, lastStrengthAt: "2026-11-14T07:00:00", zone2Min: 2 }),
-    new Date("2026-11-15T10:00:00"),
-    { label: "Full Body B" },
-  );
-  assert.equal(m?.tag, "easy");
+test("a full strength week with no aerobic work gets no nudge: aerobic has no target (2026-11-12)", () => {
+  const m = nextMove(cycle({ strengthDone: 2, aerobicDone: 0 }), new Date("2026-11-12T09:00:00"), { label: "Full Body A" });
+  assert.equal(m, null);
 });
 
 test("the opening time uses the plan's spacing, not a fixed 48h", () => {
@@ -256,13 +250,6 @@ test("an imported workout keeps the name Health Auto Export gave it", async () =
   assert.equal(storedActivity({ activity: null, source: "hae_csv", raw_type: "Pilates" }), "Pilates");
   assert.equal(storedActivity({ activity: null, source: "healthkit", raw_type: "other" }), null); // native raw.type is the coarse kind
   assert.equal(storedActivity({ activity: "Yoga", source: "healthkit", raw_type: "other" }), "Yoga");
-});
-
-test("the aerobic nudge says 'an' before the first one, 'one more' after", () => {
-  const none = nextMove(cycle({ strengthDone: 1, lastStrengthAt: "2026-11-14T07:00:00", zone2Min: 2, aerobicDone: 0 }), new Date("2026-11-15T10:00:00"), { label: "Full Body B" });
-  assert.equal(none?.text, "Room for an easy aerobic day: bike, swim, or a walk.");
-  const one = nextMove(cycle({ strengthDone: 1, lastStrengthAt: "2026-11-14T07:00:00", zone2Min: 2, aerobicDone: 1 }), new Date("2026-11-15T10:00:00"), { label: "Full Body B" });
-  assert.equal(one?.text, "Room for one more easy aerobic day: bike, swim, or a walk.");
 });
 
 test("a sauna can't pass for Strength: an S or A name gets two letters, in outline", () => {

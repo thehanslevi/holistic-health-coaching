@@ -346,7 +346,7 @@ const getProgram = betaTool({
         ``,
         `Weekly targets — these are RATES PER WEEK, not a count for any fixed window. Scale them yourself to whatever span you're judging:`,
         `  • ${t.strength} strength sessions/week, at least ${t.minHoursBetweenStrength} hours apart`,
-        `  • ${t.zone2Min}–${t.zone2Max} easy aerobic (Zone 2) sessions/week`,
+        `  • Easy aerobic work: counted, no weekly target`,
         `  • ${t.run} run progression/week${t.run === 0 ? " (runs are paused in this phase)" : ""}`,
         `  • ${t.recovery} complete recovery day/week — one, not two; more than one full rest day reads as under-training, not extra recovery. PT/joint-prep throughout`,
         ``,

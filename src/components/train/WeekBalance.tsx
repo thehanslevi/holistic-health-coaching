@@ -11,11 +11,12 @@ import HistoryOverlay from "@/components/today/HistoryOverlay";
 // The day strip says what each moved day was, so a day that fills no row (a
 // yoga class) is still visible: S fills Strength, A fills Aerobic, anything
 // else shows its own first letter in outline.
-// Each modality shows its dose filling against her usual mix (no SHORT/MET
-// scoring). The ‹ › pager steps back through calendar weeks; "See all weeks"
+// Strength and Rest fill against the plan; Aerobic is a bare count with no
+// target (no SHORT/MET scoring). The ‹ › pager steps back through calendar weeks; "See all weeks"
 // opens the full history. The goal-aware NEXT nudge only shows for this week.
 
-type Row = { label: string; done: number; target: number };
+// target null: counted, no quota (aerobic, since 2026-11-12).
+type Row = { label: string; done: number; target: number | null };
 
 export default function WeekBalance() {
   const { logs, planConfig, sessions, moves, watch } = useApp();
@@ -54,7 +55,7 @@ export default function WeekBalance() {
 
   const rows: Row[] = [
     { label: "Strength", done: mix.strengthDone, target: planConfig.schedule.strengthPerWeek },
-    { label: "Aerobic", done: mix.aerobicDone, target: ROLLING_TARGETS.zone2Max },
+    { label: "Aerobic", done: mix.aerobicDone, target: null },
     // Rest is a floor (at least one recovery day), so it fills to the target
     // and stops: extra rest days aren't a score to beat.
     { label: "Rest", done: Math.min(mix.restDays, ROLLING_TARGETS.recovery), target: ROLLING_TARGETS.recovery },
@@ -109,7 +110,7 @@ export default function WeekBalance() {
 
           <div className="flex flex-col gap-3">
             {rows.map((r) => {
-              const slots = Math.max(r.done, r.target);
+              const slots = Math.max(r.done, r.target ?? 0);
               return (
                 <div key={r.label} className="flex items-center gap-3">
                   <span className="display text-ink text-[13px] tracking-[0.04em] w-[64px] shrink-0">
@@ -122,7 +123,7 @@ export default function WeekBalance() {
                         className={`h-2.5 flex-1 max-w-6 ${
                           i < r.done
                             ? "bg-accent"
-                            : i < r.target
+                            : r.target != null && i < r.target
                               ? "border border-line"
                               : "border border-dashed border-line/50"
                         }`}
@@ -130,7 +131,7 @@ export default function WeekBalance() {
                     ))}
                   </div>
                   <span className="num text-[12px] text-faint w-9 text-right shrink-0">
-                    {r.done}/{r.target}
+                    {r.target == null ? r.done : `${r.done}/${r.target}`}
                   </span>
                 </div>
               );
