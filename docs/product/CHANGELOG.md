@@ -3,6 +3,28 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-13 · v6.11 — Old profile notes deleted; same topics out of the coach prompt (LIVE)
+
+Hannah: "remove all of those notes", then "All old notes", "Delete them", and
+"Draft the removals" for the coach prompt. Data and prompt only; no app code
+changed.
+
+- **Profile notes:** 7 of 9 deleted (the pull-up goal, the right-ankle tendon
+  note, the post-run ankle protocol, and the 4 already resolved: disc and
+  piriformis, 3–4 lifting days, hammer curls, PT circuit graduated). Kept: the
+  two Nov 10 notes (left knee/quad stop rule, strength restart). All 9 backed
+  up in private/.
+- **Coach prompt (10 edits):** removed the pull-up long-term goal, the right-ankle
+  voice example, the ankle post-run protocol and its run-check bullet, the
+  ankle PT/orthotics line, and the disc/piriformis block. "ankle" became
+  "joint(s)" in run status and an output-rules example (Claude's wording).
+  Kept: the assisted pull-up logging rule and the logged next-morning ankle
+  stiffness field, which the run logger still records.
+- **Applied at her go:** Vercel setting updated in place, deployment
+  hrl-apzgctnqo; /api/coach/prompt-status reports env, fingerprint
+  f2af4e2a19e9, length 30,216, which matches the local file. Previous text
+  (82af4fedf96e) backed up in private/.
+
 ## 2026-11-13 · v6.10 — Coach prompt: Phase 4, knee and aerobic-base leftovers removed (LIVE)
 
 Hannah, on what v6.9 left behind: "want them all gone." Prompt only; no app
