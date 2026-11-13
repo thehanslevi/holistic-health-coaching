@@ -73,7 +73,7 @@ once.
 and added `APNS_KEY` / `APNS_KEY_ID` to Vercel herself; redeployed
 (hrl-g2opp5uw6). The phone registered at 8:25 PM ET (`apns:development:`, 64-hex
 token, UA "Volt-iOS/1 Push"). A test push to that device: Apple accepted it
-(`sent: 1`). The old Home Screen web push row is still there; it last
+(`sent: 1`) and Hannah confirmed it arrived on her phone. The old Home Screen web push row is still there; it last
 delivered Sep 27.
 
 ## 2026-11-12 · Coach prompt: no default Saturday rest (LIVE)
