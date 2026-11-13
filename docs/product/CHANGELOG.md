@@ -3,7 +3,7 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
-## 2026-11-12 · v6.8 — Program review on the current plan (BUILT, not live)
+## 2026-11-12 · v6.8 — Program review on the current plan (LIVE)
 
 Hannah: the program-review prompts "might be altogether out of date". They
 were. The program review last ran Aug 17; it read a code copy of the plan,
@@ -47,6 +47,12 @@ recalibration card's singular). In the app: Train has no Progression card;
 the program review ran on her data in about two minutes and gave three
 labelled recommendations; Progress shows the profile-only recalibration
 card.
+
+**Status: live since 2026-11-12** (deployment hrl-mw8urvwbj, at Hannah's go).
+Checked on production: the app, /api/recalibration and /api/coach/context
+answer 200; /api/proposals is gone (404). The Monday recalibrate cron left
+with vercel.json. The review rebuilds on first open (cached rows from before
+carry no plan state, so they never match).
 
 ## 2026-11-12 · v6.7 — The week card names each day (LIVE)
 
