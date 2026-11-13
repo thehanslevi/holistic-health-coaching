@@ -3,7 +3,7 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
-## 2026-11-12 · v6.6 — Watch workouts in the app; push in the iPhone app (BUILT, not live)
+## 2026-11-12 · v6.6 — Watch workouts in the app; push in the iPhone app (LIVE; push waits on the Apple key)
 
 Hannah: "I don't see any of my Watch workouts reflected in the app", and the
 iPhone app needs push.
@@ -40,8 +40,35 @@ receive push at all.
 
 Checked: 114 tests pass (3 new: endpoint round-trip, notification body, the
 signed token verifies against the key's public half); tsc clean; lint at the
-16 existing errors; the iPhone app compiles. Not yet deployed, installed or
-tested end to end.
+16 existing errors; the iPhone app compiles.
+
+**Review before deploy** (4 reviewers, each finding put to 2 skeptics; then 2
+checkers tried to break the fixes). Fixed in 3d307d7:
+- A badly pasted `APNS_KEY` would have thrown before any push went out, web
+  push included. Now it skips the iPhone app like a missing key does.
+- The rename pass could report success after a failed lookup or patch, using
+  up the one-time pass. Now the server says so (500) and the phone retries on
+  its next open. A failed lookup on a normal sync is also an error now, so it
+  can't log a run twice.
+- Yoga or Core training on the Watch, logged in Volt the same day, showed
+  twice. Watch workouts are now classed by type and name together
+  (`watchKind`): Core and Cross training count as lifts on every surface that
+  counts the weekly floor (Today, week count, weekly review, coach), and a
+  named class pairs with a same-day log of that name.
+- Two runs in a day: the calendar shows the worse light, so an unscored run
+  can't hide a red morning answer.
+- Watch dance workouts are named "Dance".
+119 tests pass.
+
+**Status.** Deployed 2026-11-12 at Hannah's go (hrl-r0tcalol8; an identical
+deploy hrl-b8kzzkvxs went out a minute earlier). Build 1.2 (3) installed on
+her phone after the deploy. The rename pass ran on first open: all 44 Watch
+workouts named (13 Yoga, 17 Run, 9 Strength, 3 Walk, 1 Swim, 1 unnamed
+"Workout") and dated; none inserted. Checked in the app: the calendar's Nov 11
+sheet lists "Yoga 1:23 PM · 20 min" and "Yoga 2:17 PM · 35 min"; history
+interleaves Watch workouts with logs, and the Sep 22 Yoga she logged shows
+once. Not yet: the phone's push registration (waits on her answer to the
+notification prompt) and a test push (waits on `APNS_KEY` / `APNS_KEY_ID`).
 
 ## 2026-11-12 · Coach prompt: no default Saturday rest (LIVE)
 

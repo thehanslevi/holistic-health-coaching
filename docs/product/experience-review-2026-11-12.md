@@ -4,7 +4,7 @@ Question: what else would make Volt enjoyable and great to use?
 
 **Status: proposals.** Built so far: 1.1, 1.3, 1.4, 1.5, 2.2, 2.4 step 1 and
 most of 1.8, in v6.1 (live 2026-11-12), 1.2 in v6.2 (live, backfill done),
-5.1 in v6.5 (live 2026-11-12), and in v6.6 (built 2026-11-12, not yet live):
+5.1 in v6.5 (live 2026-11-12), and in v6.6 (live 2026-11-12; push waits on the Apple key):
 Watch workouts in the calendar and history with their real names, 2.6's hollow
 dot, and the native push from 2.4 step 2 and section 6 (see the
 [changelog](CHANGELOG.md)). Everything else is unbuilt and undecided. Decisions go in
