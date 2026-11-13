@@ -3,6 +3,28 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-13 · v6.12 — Welcome back (quiet) and yesterday, on Today and in the brief (LIVE)
+
+Hannah picked "Welcome back + 7.1" from the [round-two review](experience-review-2026-11-13.md),
+then direction C (quiet) from three mocks, and "Welcome back, then A" for the brief.
+
+- **Return:** after 7+ days with no strength session from any source (Volt
+  log, Watch-only strength log, Watch strength workout), the next-workout
+  card's corner reads "first since Oct 15" in volt (src/lib/return.ts).
+- **Yesterday:** a small line under the card's date names yesterday's workout
+  ("Yesterday: Yoga 150m"), from the same day-strip data as the week card.
+- **Brief:** the coach context gains YESTERDAY and RETURN lines. The brief
+  opens with the gap once, by date, and gives no load for the first session
+  back (she picks weights after warm-ups). No "welcome back", "ease in" or
+  comeback talk; yesterday's workout may be named, never as praise or a tally.
+- **No step up on the first session back:** a weight increase or ladder step
+  becomes "First lift since Oct 15: same weights, no step up this time."
+  Step-downs and holds pass through. Copy is Claude's draft.
+- **Checked:** 143 tests pass (3 new); local app and prod show both lines;
+  the coach context built locally carries YESTERDAY and RETURN. Commit
+  c2370af, deployment hrl-k846oe6nj; coach prompt unchanged (f2af4e2a19e9).
+  Not yet seen: a brief generated under the new rules (tomorrow's is first).
+
 ## 2026-11-13 · v6.11 — Old profile notes deleted; same topics out of the coach prompt (LIVE)
 
 Hannah: "remove all of those notes", then "All old notes", "Delete them", and

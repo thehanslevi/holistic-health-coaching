@@ -3,7 +3,7 @@
 Question: what else would make Volt effective, enjoyable, and better than
 the alternatives?
 
-**Status: proposals, nothing built.** This builds on the
+**Status: proposals.** Built: 7.1 with 3.3 (quiet direction) in v6.12, live 2026-11-13. This builds on the
 [2026-11-12 review](experience-review-2026-11-12.md) (35 ideas, ids 1.1–5.6).
 New ideas here are ids 7.1–7.6. Example copy is drafted by Claude, not
 Hannah, and gets a voice pass before anything ships. New UI gets 2–3 rendered
