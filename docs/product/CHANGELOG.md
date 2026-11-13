@@ -3,6 +3,21 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-13 · v6.13 — Brief prompt: knee and ankle leftovers removed (LIVE)
+
+Hannah: "Remove them", then "deploy it".
+
+- **Removed from the brief prompt (src/lib/brief.ts):** the instruction to
+  look up "how my knee and ankle answered the last thing that loaded them"
+  before writing. The other lookups (recent workouts, recovery against
+  baseline, open decisions) stay.
+- **Kept:** "protect the ankle" stays on the banned-filler list, so the
+  brief still can't say it.
+- **Checked:** removals only; commit a9991ec, deployment hrl-kvqordx54
+  (an identical second build of the same commit, hrl-j7ii9t9ps, went out
+  2 minutes earlier). Coach prompt unchanged (f2af4e2a19e9). Not yet seen: a
+  brief generated with this prompt (tomorrow's is first).
+
 ## 2026-11-13 · v6.12 — Welcome back (quiet) and yesterday, on Today and in the brief (LIVE)
 
 Hannah picked "Welcome back + 7.1" from the [round-two review](experience-review-2026-11-13.md),
