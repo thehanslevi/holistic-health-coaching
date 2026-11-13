@@ -12,7 +12,7 @@ type Carry = "keep" | "reset" | "propose";
 
 const CARRY_OPTS: { value: Carry; label: string; hint: string }[] = [
   { value: "keep", label: "Carry current weights", hint: "Start the new phase on your working targets." },
-  { value: "propose", label: "Let the coach propose", hint: "Keep weights, then run a progression review to earn bumps." },
+  { value: "propose", label: "Let the coach propose", hint: "Keep weights, then open the coach's program review." },
   { value: "reset", label: "Reset to base program", hint: "Clear overrides — back to the program's default targets." },
 ];
 

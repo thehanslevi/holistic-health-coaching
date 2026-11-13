@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
 
     // "reset" clears the working targets so the new phase starts on the base
     // program; "keep" and "propose" leave them (propose = client then opens the
-    // coach progression review to earn bumps).
+    // coach's program review).
     if (carry === "reset") {
       await db.from("hrl_program_overrides").delete().neq("exercise_id", "");
     }
