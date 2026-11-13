@@ -1,4 +1,4 @@
-import { watchLabel } from "@/lib/analytics";
+import { watchKind, watchLabel } from "@/lib/analytics";
 import { STAIRS_OPTIONS, parseScore, type SessionKey } from "@/lib/program";
 import type { ProgramSessions } from "@/lib/program-resolve";
 import { MODE_LABEL, kneeScores, plannedText, sessionView } from "@/lib/log-view";
@@ -85,7 +85,7 @@ export function weekReview(input: {
     logs: input.logs,
     config,
     weekStart: start,
-    watchStrength: loose.filter((w) => /strength|functional|core/i.test(w.type)).map((w) => ({ key: w.key, date: w.date })),
+    watchStrength: loose.filter((w) => watchKind(w) === "strength").map((w) => ({ key: w.key, date: w.date })),
     labels,
   });
 
@@ -116,7 +116,10 @@ export function weekReview(input: {
       .filter((r) => !isWatchOnlyStrength(r.data))
       .map((r) => ({ date: r.logged_at, what: r.data.modality, minutes: Number(r.data.duration) || null, source: "logged" as const })),
     ...loose
-      .filter((w) => !/strength|functional|core|running/i.test(w.type))
+      .filter((w) => {
+        const kind = watchKind(w);
+        return kind !== "strength" && kind !== "run";
+      })
       .map((w) => ({ date: w.date, what: `${watchLabel(w)} (watch)`, minutes: Math.round(w.minutes) || null, source: "watch" as const })),
   ].sort((a, b) => a.date.localeCompare(b.date));
 
@@ -250,7 +253,7 @@ export function coachSummary(input: {
   const weeks: string[] = [];
   for (let w = mondayOf(from); w <= input.today; w = addDays(w, 7)) weeks.push(w);
   for (const w of weeks) {
-    const f = weeklyFloor({ logs: input.logs, config, weekStart: w, watchStrength: (input.looseWorkouts ?? []).filter((x) => /strength|functional|core/i.test(x.type)).map((x) => ({ key: x.key, date: x.date })) });
+    const f = weeklyFloor({ logs: input.logs, config, weekStart: w, watchStrength: (input.looseWorkouts ?? []).filter((x) => watchKind(x) === "strength").map((x) => ({ key: x.key, date: x.date })) });
     const parts = [`${f.full} full`, f.short ? `${f.short} short` : null, f.home ? `${f.home} home` : null, f.watchOnly ? `${f.watchOnly} watch-only` : null].filter(Boolean);
     const pre = input.planSince && addDays(w, 6) < input.planSince ? " — before this plan began" : "";
     const count = pre ? `${f.done} strength session${f.done === 1 ? "" : "s"}` : `${f.done} of ${f.target} strength sessions`;

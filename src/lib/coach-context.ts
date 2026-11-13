@@ -13,7 +13,7 @@ import {
   type SessionKey,
   type Tier,
 } from "@/lib/program";
-import { WATCH_STRENGTH_RE, activeDaysInWindow, watchNotLogged } from "@/lib/analytics";
+import { activeDaysInWindow, watchKind, watchLabel, watchNotLogged } from "@/lib/analytics";
 import { isStrengthLog, nextWorkout, type ScheduleMove } from "@/lib/schedule";
 import { restartStatus, restartStatusText } from "@/lib/restart";
 import { planConfigOf } from "@/lib/plan";
@@ -148,7 +148,7 @@ export async function buildCoachCore(): Promise<string> {
       // recorded read as empty.
       db
         .from("hrl_workouts")
-        .select("type, started_at, local_date, duration_s")
+        .select("type, started_at, local_date, duration_s, activity:raw->>activity")
         .is("log_id", null)
         .neq("status", "dismissed")
         .gte("started_at", `${daysAgoISO(21)}T00:00:00Z`)
@@ -174,10 +174,11 @@ export async function buildCoachCore(): Promise<string> {
   // are a same-day Volt log of the same kind (the weekly-floor rule).
   const watch = watchNotLogged(
     (recentRes.data ?? []) as unknown as LogRow[],
-    ((watchRes.data ?? []) as { type: string; started_at: string; local_date: string | null; duration_s: number | null }[]).map(
+    ((watchRes.data ?? []) as unknown as { type: string; started_at: string; local_date: string | null; duration_s: number | null; activity: string | null }[]).map(
       (w) => ({
         date: w.local_date ?? todayISO(new Date(w.started_at)),
         type: w.type,
+        activity: w.activity,
         min: Math.round((w.duration_s ?? 0) / 60),
       }),
     ),
@@ -193,7 +194,7 @@ export async function buildCoachCore(): Promise<string> {
       sessions.length ? ` (${sessions.map((s) => s.session_key).filter(Boolean).join(", ")})` : ""
     }, ${runs.length} run(s), ${xtrain.length} cross-training.${
       watchWeek.length
-        ? ` Recorded by the Watch with no Volt log: ${watchWeek.map((w) => `${md(w.date)} ${w.type} ${w.min}m`).join(", ")}. These count as activity (Watch-only strength counts once toward the weekly floor); don't call the week empty.`
+        ? ` Recorded by the Watch with no Volt log: ${watchWeek.map((w) => `${md(w.date)} ${watchLabel(w)} ${w.min}m`).join(", ")}. These count as activity (Watch-only strength counts once toward the weekly floor); don't call the week empty.`
         : ""
     }`,
   ];
@@ -203,7 +204,7 @@ export async function buildCoachCore(): Promise<string> {
   const allSessions = (progRes.data ?? []) as unknown as LogRow[];
   const lastLift = [...allSessions].reverse().find(isStrengthLog);
   if (lastLift) {
-    const watchLiftsSince = watch.filter((w) => WATCH_STRENGTH_RE.test(w.type) && w.date > lastLift.logged_at);
+    const watchLiftsSince = watch.filter((w) => watchKind(w) === "strength" && w.date > lastLift.logged_at);
     lines.push(
       `Last strength session logged in Volt: ${lastLift.logged_at} (${ago(lastLift.logged_at)}).${
         watchLiftsSince.length ? ` Watch-recorded strength since (last 21 days): ${watchLiftsSince.map((w) => md(w.date)).join(", ")}.` : ""
@@ -354,7 +355,7 @@ export async function buildCoachCore(): Promise<string> {
     };
     const items = [
       ...recent.map((r) => ({ date: r.logged_at, text: label(r) })),
-      ...watch.map((w) => ({ date: w.date, text: `Watch ${w.type} ${w.min}m (no Volt log)` })),
+      ...watch.map((w) => ({ date: w.date, text: `Watch ${watchLabel(w)} ${w.min}m (no Volt log)` })),
     ].sort((a, b) => b.date.localeCompare(a.date));
     lines.push(
       "",

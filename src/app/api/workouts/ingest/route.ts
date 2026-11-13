@@ -44,13 +44,17 @@ export async function POST(req: NextRequest) {
 
     const db = supabase();
     const uuids = list.map((w) => w.uuid).filter(Boolean);
-    const { data: existing } = await db.from("hrl_workouts").select("uuid, raw, local_date").in("uuid", uuids);
+    // A failed lookup must not read as "nothing stored": runs in the window
+    // would get a second log, and a rename pass would name nothing yet succeed.
+    const { data: existing, error: lookupError } = await db.from("hrl_workouts").select("uuid, raw, local_date").in("uuid", uuids);
+    if (lookupError) throw new Error(lookupError.message);
     const known = new Set((existing ?? []).map((r) => r.uuid as string));
 
     // A workout already stored can come back with more to say: the app now
     // sends the Watch's activity name, and older rows were filed as "other"
     // with no name. Fill that in (and a missing local date); nothing else.
     let named = 0;
+    let unnamed = 0;
     for (const row of existing ?? []) {
       const w = list.find((x) => x.uuid === row.uuid);
       if (!w) continue;
@@ -60,7 +64,8 @@ export async function POST(req: NextRequest) {
       if (!row.local_date && w.local_date && /^\d{4}-\d{2}-\d{2}$/.test(w.local_date)) patch.local_date = w.local_date;
       if (Object.keys(patch).length) {
         const { error } = await db.from("hrl_workouts").update(patch).eq("uuid", row.uuid as string);
-        if (!error) named++;
+        if (error) unnamed++;
+        else named++;
       }
     }
 
@@ -69,6 +74,11 @@ export async function POST(req: NextRequest) {
     // The app's one-time re-send of older workouts only fills in names; it
     // never inserts (and never logs a run) for anything not already stored.
     const renameOnly = body?.rename_only === true;
+    // The app marks its one-time pass done on any 2xx; if a patch failed, say
+    // so, and it tries again on the next open (the patches are idempotent).
+    if (renameOnly && unnamed) {
+      return NextResponse.json({ ok: false, named, failed: unnamed }, { status: 500 });
+    }
     for (const w of renameOnly ? [] : list) {
       if (!w.uuid || known.has(w.uuid) || !w.start || !w.end) continue;
       const date = w.local_date && /^\d{4}-\d{2}-\d{2}$/.test(w.local_date) ? w.local_date : localDateOf(w.start);

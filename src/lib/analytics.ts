@@ -646,20 +646,42 @@ export function watchLabel(w: Pick<WatchWorkout, "type" | "activity">): string {
   return w.activity || COARSE_LABEL[w.type] || "Workout";
 }
 
-/** Watch strength: counts once a day unless a Volt lift log exists that day. */
-export const WATCH_STRENGTH_RE = /strength|functional|core/i;
+/** Watch strength: counts once a day unless a Volt lift log exists that day.
+ *  Same words as a Watch-only strength import (format.isWatchOnlyStrength). */
+export const WATCH_STRENGTH_RE = /strength|functional|core|cross ?training/i;
 const WATCH_RUN_RE = /run/i;
 const WATCH_AEROBIC_RE = /walk|cycl|bik|swim|row|ellip|hik|stair|cardio|dance/i;
+
+export type WatchKind = "strength" | "run" | "aerobic" | "other";
+
+/** What kind of workout the Watch recorded, read from the coarse type and the
+ *  Watch's own name: a lift recorded as "Core training" is filed "other" but
+ *  is still a lift. */
+export function watchKind(w: { type: string; activity?: string | null }): WatchKind {
+  const t = `${w.type} ${w.activity ?? ""}`;
+  return WATCH_STRENGTH_RE.test(t) ? "strength" : WATCH_RUN_RE.test(t) ? "run" : WATCH_AEROBIC_RE.test(t) ? "aerobic" : "other";
+}
+
+const NAME_STOPWORDS = new Set(["and", "the", "training", "workout", "other"]);
+
+/** A named Watch class (Yoga, Pilates, Dance) and a same-day cross-training
+ *  log whose modality shares a word with it are the same session. */
+function sameNamedClass(activity: string | null | undefined, modalities: string[]): boolean {
+  if (!activity || !modalities.length) return false;
+  const words = activity.toLowerCase().split(/[^a-z]+/).filter((x) => x.length >= 3 && !NAME_STOPWORDS.has(x));
+  return words.some((x) => modalities.some((m) => m.toLowerCase().includes(x)));
+}
 
 /**
  * Watch workouts that aren't already a Volt log of the same kind that day.
  * Native ingest saves Watch lifts, walks and rides unlinked even when she logged
  * the same workout in Volt, so "no log_id" doesn't mean "no Volt log": strength
  * on a day with a Volt lift log (or an imported Watch-only strength log), a run
- * on a day with a run log, and a walk/ride/swim on a day with an aerobic
- * cross-training log are the same workout. Anything else passes through.
+ * on a day with a run log, a walk/ride/swim on a day with an aerobic
+ * cross-training log, and a named class (Yoga) on a day with a cross-training
+ * log of that name are the same workout. Anything else passes through.
  */
-export function watchNotLogged<T extends { date: string; type: string }>(logs: LogRow[], watch: T[]): T[] {
+export function watchNotLogged<T extends { date: string; type: string; activity?: string | null }>(logs: LogRow[], watch: T[]): T[] {
   const liftDays = new Set(
     logs
       .filter(
@@ -671,15 +693,18 @@ export function watchNotLogged<T extends { date: string; type: string }>(logs: L
   );
   const runDays = new Set(logs.filter(isRunLog).map((r) => r.logged_at));
   const aerobicDays = new Set(logs.filter((r) => isXtrainLog(r) && AEROBIC_RE.test(r.data.modality)).map((r) => r.logged_at));
-  return watch.filter((w) =>
-    WATCH_STRENGTH_RE.test(w.type)
-      ? !liftDays.has(w.date)
-      : WATCH_RUN_RE.test(w.type)
-        ? !runDays.has(w.date)
-        : WATCH_AEROBIC_RE.test(w.type)
-          ? !aerobicDays.has(w.date)
-          : true,
-  );
+  const modalitiesByDay = new Map<string, string[]>();
+  for (const r of logs) {
+    if (!isXtrainLog(r) || !r.data.modality) continue;
+    modalitiesByDay.set(r.logged_at, [...(modalitiesByDay.get(r.logged_at) ?? []), r.data.modality]);
+  }
+  return watch.filter((w) => {
+    const kind = watchKind(w);
+    if (kind === "strength") return !liftDays.has(w.date);
+    if (kind === "run") return !runDays.has(w.date);
+    if (kind === "aerobic") return !aerobicDays.has(w.date);
+    return !sameNamedClass(w.activity, modalitiesByDay.get(w.date) ?? []);
+  });
 }
 
 /** Strength/aerobic/rest mix for one Monday–Sunday week. Watch workouts with no
@@ -724,7 +749,7 @@ export function weekMix(
   // those too). Once per day, never on a day with a Volt lift log.
   const watchLiftDays = new Set(
     [
-      ...watchInWeek.filter((w) => WATCH_STRENGTH_RE.test(w.type)).map((w) => w.date),
+      ...watchInWeek.filter((w) => watchKind(w) === "strength").map((w) => w.date),
       ...inWeek.filter((r) => isXtrainLog(r) && isWatchOnlyStrength(r.data)).map((r) => r.logged_at),
     ].filter((d) => !liftDays.has(d)),
   );
@@ -736,9 +761,10 @@ export function weekMix(
     inWeek.filter((r) => isXtrainLog(r) && AEROBIC_RE.test(r.data.modality)).map((r) => r.logged_at),
   );
   for (const w of watchInWeek) {
-    if (WATCH_RUN_RE.test(w.type)) {
+    const kind = watchKind(w);
+    if (kind === "run") {
       if (!runDays.has(w.date)) runsDone += 1;
-    } else if (WATCH_AEROBIC_RE.test(w.type)) {
+    } else if (kind === "aerobic") {
       if (!aerobicDays.has(w.date)) zone2Done += 1;
     }
   }

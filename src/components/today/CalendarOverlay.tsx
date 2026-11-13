@@ -29,6 +29,7 @@ const parse = (s: string) => new Date(s + "T12:00:00");
 const todayStr = fmt(new Date());
 
 type DayMark = { session: boolean; run: Light | null; xtrain: boolean; watch: boolean };
+const RUN_RANK: Record<Light, number> = { red: 3, yellow: 2, green: 1, none: 0 };
 
 export default function CalendarOverlay({ onClose }: { onClose: () => void }) {
   const { logs, goTrain, watch } = useApp();
@@ -58,7 +59,12 @@ export default function CalendarOverlay({ onClose }: { onClose: () => void }) {
       const d = row.logged_at;
       const cur = m[d] ?? { session: false, run: null, xtrain: false, watch: false };
       if (isSessionLog(row)) cur.session = true;
-      else if (isRunLog(row)) cur.run = runTraffic(row.data.run_am_knee, row.data.run_am_ankle).light;
+      else if (isRunLog(row)) {
+        // Two runs in a day: show the worse light, so an unscored run can't
+        // hide a red morning answer on the other one.
+        const light = runTraffic(row.data.run_am_knee, row.data.run_am_ankle).light;
+        if (cur.run == null || RUN_RANK[light] > RUN_RANK[cur.run]) cur.run = light;
+      }
       else if (isXtrainLog(row)) cur.xtrain = true;
       m[d] = cur;
     }

@@ -10,7 +10,7 @@ import { doseHistory } from "@/lib/plan-history";
 import { STAIRS_OPTIONS } from "@/lib/program";
 import { Button, inputClass } from "@/components/ui";
 import { useApp } from "@/components/AppShell";
-import { WATCH_STRENGTH_RE } from "@/lib/analytics";
+import { watchKind } from "@/lib/analytics";
 
 // Today's lead: the next planned workout, how long it takes, and the three
 // moves — start it, do the short version, or move it. Under it, the week
@@ -44,7 +44,7 @@ export default function NextWorkout() {
         logs,
         config: planConfig,
         weekStart: mondayOf(today),
-        watchStrength: loose.filter((w) => WATCH_STRENGTH_RE.test(w.type)).map((w) => ({ key: w.key, date: w.date })),
+        watchStrength: loose.filter((w) => watchKind(w) === "strength").map((w) => ({ key: w.key, date: w.date })),
         labels: Object.fromEntries(Object.entries(sessions).map(([k, s]) => [k, s.label])),
       }),
     [logs, planConfig, loose, sessions, today],

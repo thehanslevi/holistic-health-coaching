@@ -160,14 +160,23 @@ export async function sendPushToAll(
   const dead: string[] = [];
   const delivered: string[] = [];
   const nativeBody = apnsBody(payload);
-  const jwt = rows.some((r) => parseApnsEndpoint(r.endpoint)) ? apnsJwt() : null;
+  // A key Node can't parse (pasted without its BEGIN/END lines, in quotes)
+  // skips the iPhone app like a missing key does; web push still goes out.
+  let jwt: string | null = null;
+  if (rows.some((r) => parseApnsEndpoint(r.endpoint))) {
+    try {
+      jwt = apnsJwt();
+    } catch (e) {
+      console.error("push: APNS_KEY could not be used to sign; skipping the iPhone app", e instanceof Error ? e.message : e);
+    }
+  }
 
   await Promise.all(
     rows.map(async (s) => {
       const native = parseApnsEndpoint(s.endpoint);
       if (native) {
         if (!jwt) {
-          console.error("push: APNS_KEY / APNS_KEY_ID not set; skipping the iPhone app");
+          console.error("push: no usable APNS_KEY / APNS_KEY_ID; skipping the iPhone app");
           return;
         }
         const r = await sendApns(native, nativeBody, jwt);

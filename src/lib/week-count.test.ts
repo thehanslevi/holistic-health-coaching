@@ -142,3 +142,51 @@ test("a Watch walk on a day with an aerobic Volt log is dropped; 'other' always 
   );
   assert.deepEqual(w.map((x) => `${x.date} ${x.type}`), ["2026-11-09 other", "2026-11-10 walking"]);
 });
+
+// ── Review fixes before v6.6 went live (2026-11-12) ──────────────────────────
+import { watchKind } from "./analytics.ts";
+
+const named = (date: string, type: string, activity: string): WatchWorkout => ({ ...watch(date, type), key: `${date}-${activity}`, activity });
+
+test("a Watch lift recorded as Core or Cross training is still a lift", () => {
+  assert.equal(watchKind({ type: "other", activity: "Core training" }), "strength");
+  assert.equal(watchKind({ type: "other", activity: "Cross training" }), "strength");
+  assert.equal(watchKind({ type: "other", activity: "Yoga" }), "other");
+  assert.equal(watchKind({ type: "other", activity: "Mixed cardio" }), "aerobic");
+  assert.equal(watchKind({ type: "running", activity: null }), "run");
+  const w = watchNotLogged([lift("2026-11-10")], [named("2026-11-10", "other", "Core training")]);
+  assert.deepEqual(w, []);
+});
+
+test("Watch Yoga on a day with a Volt Yoga log is one session; on another day it shows", () => {
+  const w = watchNotLogged(
+    [xtrain("2026-11-10", "Yoga")],
+    [named("2026-11-10", "other", "Yoga"), named("2026-11-11", "other", "Yoga"), named("2026-11-10", "other", "HIIT")],
+  );
+  assert.deepEqual(w.map((x) => `${x.date} ${x.activity}`), ["2026-11-11 Yoga", "2026-11-10 HIIT"]);
+});
+
+test("an unnamed 'other' and a generic word don't dedupe", () => {
+  const w = watchNotLogged([xtrain("2026-11-10", "Other")], [watch("2026-11-10", "other"), named("2026-11-10", "other", "Water fitness")]);
+  assert.equal(w.length, 2);
+});
+
+test("the week count reads a Core training lift as strength", () => {
+  const m = weekMix([], MON, NOW, [named("2026-11-10", "other", "Core training")]);
+  assert.equal(m.strengthDone, 1);
+});
+
+test("Today's floor and the week count agree on a Core training lift", async () => {
+  const { weeklyFloor } = await import("./schedule.ts");
+  const { defaultPlanConfig } = await import("./plan.ts");
+  const { watchKind: kindOf } = await import("./analytics.ts");
+  const w = [named("2026-11-10", "other", "Core training")];
+  const floor = weeklyFloor({
+    logs: [],
+    config: defaultPlanConfig(),
+    weekStart: MON,
+    watchStrength: w.filter((x) => kindOf(x) === "strength").map((x) => ({ key: x.key, date: x.date })),
+  });
+  assert.equal(floor.done, weekMix([], MON, NOW, w).strengthDone);
+});
+

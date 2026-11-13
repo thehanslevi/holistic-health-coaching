@@ -291,6 +291,7 @@ final class HealthSync {
     case .yoga: return "Yoga"
     case .pilates: return "Pilates"
     case .barre: return "Barre"
+    case .cardioDance, .socialDance: return "Dance"
     case .flexibility: return "Flexibility"
     case .mindAndBody: return "Mind and body"
     case .cooldown: return "Cooldown"
