@@ -2,7 +2,7 @@
 
 Question: what else would make Volt enjoyable and great to use?
 
-**Status: proposals.** Built so far: 1.1, 1.3, 1.4, 1.5, 2.2, 2.4 step 1 and
+**Status: proposals.** Round two (ids 7.1–7.6): [2026-11-13](experience-review-2026-11-13.md). Built so far: 1.1, 1.3, 1.4, 1.5, 2.2, 2.4 step 1 and
 most of 1.8, in v6.1 (live 2026-11-12), 1.2 in v6.2 (live, backfill done),
 5.1 in v6.5 (live 2026-11-12), in v6.7 (live 2026-11-12) a day strip on the week card, and in v6.6 (live 2026-11-12, push included):
 Watch workouts in the calendar and history with their real names, 2.6's hollow
