@@ -565,7 +565,7 @@ const setExerciseTarget = betaTool({
       note: {
         type: "string",
         description:
-          "Short reason shown next to the target in her logger. e.g. 'Hold here until 4x8 is clean at 1-2 RIR.'",
+          "Short reason shown next to the target in her logger. e.g. 'Hold here until 2×8–10 is clean with 2+ reps in reserve.'",
       },
     },
     required: ["exercise_id", "target"],

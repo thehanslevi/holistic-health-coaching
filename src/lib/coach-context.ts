@@ -1,9 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildCoachAnalysis } from "@/lib/coach-analysis";
 import { cycleContextLine, deriveCycleState, type CycleDay } from "@/lib/cycle";
 import { freshness } from "@/lib/freshness";
 import { readHealthRow } from "@/lib/sleep";
-import { formatLogAsText } from "@/lib/format";
 import { ATHLETE_TZ, daysAgoISO, formatAthleteTime, mondayOf, todayISO } from "@/lib/day";
 import {
   PHASE,
@@ -72,7 +70,6 @@ export function profileBlock(entries: ProfileEntry[]): string {
 }
 
 const WINDOW_DAYS = 21;
-const MAX_CONTEXT_CHARS = 9000;
 
 // Dates resolve in the athlete's timezone, not the server's — see lib/day.ts.
 
@@ -85,7 +82,7 @@ const MAX_CONTEXT_CHARS = 9000;
 // coach fetches that itself, so it reads the real series instead of a summary of
 // a summary that was computed once and frozen.
 //
-// buildCoachContext (below) is unchanged and still serves the brief and review.
+// buildCoachContext (below) only feeds the Coach tab indicator's summary.
 
 const mean = (ns: number[]) => (ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : 0);
 
@@ -539,168 +536,28 @@ export function decisionsBlock(decisions: OpenDecision[]): string {
   ].join("\n");
 }
 
-// Assembles the dynamic context block the coach sees on every message.
-// Lives in a second, UNCACHED system block so the cached SYSTEM_PROMPT
-// prefix stays byte-identical across requests.
-export async function buildCoachContext(): Promise<{
-  block: string;
-  summary: CoachContextSummary;
-}> {
-  const since = daysAgoISO(WINDOW_DAYS);
-  const db = supabase();
+// The Coach tab indicator's summary: the run light from the last run in the
+// window. The coach itself reads buildCoachCore plus its tools, not this.
+export async function buildCoachContext(): Promise<CoachContextSummary> {
+  const { data, error } = await supabase()
+    .from("hrl_logs")
+    .select("*")
+    .gte("logged_at", daysAgoISO(WINDOW_DAYS))
+    .order("logged_at", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(40);
+  if (error) throw new Error(error.message);
 
-  const cycleSince = daysAgoISO(180);
-  const trendSince = daysAgoISO(28);
-  const [logsRes, checkinRes, decisions, healthRes, ovrRes, recoveryRes, cycleRes, trendRes, profileRes] =
-    await Promise.all([
-      db
-        .from("hrl_logs")
-        .select("*")
-        .gte("logged_at", since)
-        .order("logged_at", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(40),
-      db.from("hrl_checkins").select("*").order("date", { ascending: false }).limit(1),
-      fetchOpenDecisions(db),
-      db.from("hrl_health").select("*").order("date", { ascending: false }).limit(14),
-      db.from("hrl_program_overrides").select("exercise_id, target, note"),
-      db.from("hrl_recovery").select("*").order("date", { ascending: false }).limit(1),
-      db.from("hrl_cycle").select("date, is_period, flow").gte("date", cycleSince).order("date", { ascending: true }),
-      db
-        .from("hrl_logs")
-        .select("*")
-        .gte("logged_at", trendSince)
-        .order("logged_at", { ascending: false })
-        .limit(80),
-      db
-        .from("hrl_profile")
-        .select("*")
-        .order("status", { ascending: true })
-        .order("created_at", { ascending: true }),
-    ]);
-  if (logsRes.error) throw new Error(logsRes.error.message);
-
-  const logs = (logsRes.data ?? []) as LogRow[];
-  const latestCheckin = (checkinRes.data?.[0] ?? null) as Checkin | null;
-  // Nights under 2h read as "not tracked" (lib/sleep.ts).
-  const health = (
-    (healthRes.data ?? []) as {
-      date: string;
-      sleep_hours: number | null;
-      steps: number | null;
-      resting_hr: number | null;
-      hrv: number | null;
-    }[]
-  ).map(readHealthRow);
-
+  const logs = (data ?? []) as LogRow[];
   const lastRun = logs.find(isRunLog);
   const traffic = lastRun
     ? runTraffic(lastRun.data.run_am_knee, lastRun.data.run_am_ankle)
     : null;
 
-  const sessionCount = logs.filter((l) => l.kind === "session").length;
-  const runCount = logs.filter((l) => l.kind === "run").length;
-  const xtrainCount = logs.filter((l) => l.kind === "xtrain").length;
-
-  const lines: string[] = [
-    `DYNAMIC CONTEXT — auto-generated from the athlete's tracker (last ${WINDOW_DAYS} days). Read before responding; takes precedence over defaults.`,
-    `Current date: ${todayISO()}`,
-    latestCheckin
-      ? `Latest readiness check-in: ${latestCheckin.readiness.toUpperCase()} on ${latestCheckin.date}${latestCheckin.note ? ` — "${latestCheckin.note}"` : ""}`
-      : "No readiness check-ins recorded.",
-    traffic && lastRun
-      ? `Run traffic light: ${traffic.label} (last run ${lastRun.logged_at}, ${lastRun.data.run_dist || "?"} mi)`
-      : "No runs logged in window.",
-    `Window totals: ${sessionCount} strength sessions, ${runCount} runs, ${xtrainCount} cross-training.`,
-  ];
-
-  const recovery = (recoveryRes.data?.[0] ?? null) as {
-    date: string;
-    fueled: boolean | null;
-    post_run_protocol: boolean | null;
-    vipassana: number | null;
-    sleep_quality: number | null;
-    post_training_fuel: string | null;
-    protein_floor: string | null;
-  } | null;
-  if (recovery) {
-    const bits = [
-      recovery.fueled != null ? `fueled: ${recovery.fueled ? "yes" : "no"}` : null,
-      recovery.post_run_protocol != null
-        ? `ankle post-run protocol: ${recovery.post_run_protocol ? "done" : "not done"}`
-        : null,
-      recovery.sleep_quality != null ? `sleep quality: ${recovery.sleep_quality}/5` : null,
-      recovery.post_training_fuel ? `post-training fuel: ${recovery.post_training_fuel}` : null,
-      recovery.protein_floor ? `protein floor yesterday: ${recovery.protein_floor}` : null,
-    ].filter(Boolean);
-    if (bits.length) lines.push(`Recovery check (${recovery.date}): ${bits.join(", ")}.`);
-  }
-
-  const overrides = (ovrRes.data ?? []) as {
-    exercise_id: string;
-    target: string | null;
-    note: string | null;
-  }[];
-  if (overrides.length) {
-    lines.push(
-      "",
-      "PROGRAM ADJUSTMENTS (current working targets that override the base program; treat these as the active plan):",
-      ...overrides
-        .filter((o) => o.target)
-        .map((o) => `- ${o.exercise_id}: ${o.target}${o.note ? ` (${o.note})` : ""}`),
-    );
-  }
-
-  if (health.length) {
-    const latest = health[0];
-    const slept = health.filter((h) => h.sleep_hours != null);
-    const avgSleep = slept.length
-      ? (slept.reduce((s, h) => s + (h.sleep_hours ?? 0), 0) / slept.length).toFixed(1)
-      : null;
-    const bits = [
-      latest.sleep_hours != null
-        ? `sleep ${latest.sleep_hours}h (avg ${avgSleep}h)`
-        : latest.sleep_untracked
-          ? `sleep not tracked${avgSleep ? ` (avg ${avgSleep}h on tracked nights)` : ""}`
-          : null,
-      latest.steps != null ? `${latest.steps} steps` : null,
-      latest.resting_hr != null ? `resting HR ${latest.resting_hr}` : null,
-      latest.hrv != null ? `HRV ${latest.hrv}` : null,
-    ].filter(Boolean);
-    if (bits.length)
-      lines.push(`Apple Health (as of ${latest.date}): ${bits.join(", ")}.`);
-  }
-
-  const cycleLine = cycleLineFor((cycleRes.data ?? []) as CycleDay[], todayISO());
-  if (cycleLine) lines.push(`Menstrual cycle: ${cycleLine}`);
-
-  if (logs.length) {
-    lines.push("", "--- RECENT LOGS (newest first) ---");
-    let used = lines.join("\n").length;
-    for (const row of logs) {
-      const text = formatLogAsText(row);
-      if (used + text.length > MAX_CONTEXT_CHARS) {
-        lines.push(`[…older logs truncated at ${MAX_CONTEXT_CHARS} chars]`);
-        break;
-      }
-      lines.push(text, "");
-      used += text.length + 1;
-    }
-  } else {
-    lines.push("", "No logs in the window yet.");
-  }
-
-  const open = decisionsBlock(decisions);
-  const profile = profileBlock((profileRes.data ?? []) as ProfileEntry[]);
-  const analysis = buildCoachAnalysis((trendRes.data ?? []) as LogRow[], health as HealthRow[]);
-  const blockBody = `${lines.join("\n")}\n\n${analysis}`;
   return {
-    block: [profile, open, blockBody].filter(Boolean).join("\n"),
-    summary: {
-      sessionCount,
-      runStatus: traffic && traffic.light !== "none" ? traffic.light : null,
-      sinceDays: WINDOW_DAYS,
-      lastLogDate: logs[0]?.logged_at ?? null,
-    },
+    sessionCount: logs.filter((l) => l.kind === "session").length,
+    runStatus: traffic && traffic.light !== "none" ? traffic.light : null,
+    sinceDays: WINDOW_DAYS,
+    lastLogDate: logs[0]?.logged_at ?? null,
   };
 }

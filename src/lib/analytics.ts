@@ -272,12 +272,11 @@ export type Signal = { tone: "stop" | "hold" | "accent"; text: string };
 // over-generalized conclusions that couldn't tell her training had evolved (a
 // dead PT circuit still getting nagged, arbitrary volume thresholds, generic
 // sleep scolding). All interpretive/judgment calls now live with the LLM coach
-// — the morning brief and coach chat reason from buildCoachAnalysis + full live
-// context (including the run traffic light and orthopedic status), so they can
-// raise a real concern in-voice instead of firing a fixed rule that doesn't
-// know she's moved on. The only remaining Today signal is cycleSignal (a gentle
-// bleeding-day note grounded in current fact). See coach-context.ts /
-// coach-analysis.ts for the model path.
+// — the coach (chat, brief, weekly review, program review) reasons from
+// buildCoachCore plus its tools, so it can raise a real concern in-voice
+// instead of firing a fixed rule that doesn't know she's moved on. The only
+// remaining Today signal is cycleSignal (a gentle bleeding-day note grounded in
+// current fact). See coach-context.ts / coach-tools.ts for the model path.
 
 // ─── Data-informed readiness (proposes G/Y/R; the athlete keeps the final call) ─
 
@@ -371,63 +370,6 @@ export function cycleSignal(cycle: CycleState | null): Signal | null {
     tone: "accent",
     text: `Period${day}. If you're crampy or wiped, go lighter today, no guilt. If you feel fine, train as normal. Iron-rich food is a plus.`,
   };
-}
-
-// ─── Consistency (showing up made visible; ES-safe — momentum, never guilt) ─────
-
-export type Consistency = {
-  streak: number; // consecutive "kept" days ending today/yesterday
-  bestStreak: number;
-  thisWeek: number; // days shown up this week
-  active: boolean; // is the streak currently live
-};
-
-/**
- * A guilt-free consistency read. A day "counts" if anything was logged; a
- * planned Shabbat rest day (Sunday) never breaks the streak. A gap simply ends
- * the current streak quietly — there is no penalty, no scolding.
- */
-export function computeConsistency(
-  logs: LogRow[],
-  today = new Date(),
-): Consistency {
-  const daysWithLog = new Set(logs.map((r) => r.logged_at));
-  // Local date, NOT toISOString(): logs store local calendar dates, and in the
-  // evening UTC is already tomorrow — using toISOString() shifted the whole
-  // streak walk by a day and jumped over unlogged gaps (e.g. read "5 days
-  // strong" at 10pm when only 2 days were logged). Format from local parts.
-  const iso = (d: Date) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const kept = (d: Date) => daysWithLog.has(iso(d)) || d.getDay() === 0; // Sunday = rest
-
-  // Current streak: walk back from today (today not-yet-logged doesn't break it).
-  let streak = 0;
-  const cur = new Date(today);
-  if (!kept(cur)) cur.setDate(cur.getDate() - 1); // grace for today
-  while (kept(cur)) {
-    if (daysWithLog.has(iso(cur))) streak += 1; // rest days extend but don't add
-    cur.setDate(cur.getDate() - 1);
-  }
-
-  // Best streak over the last ~180 days.
-  let best = 0;
-  let run = 0;
-  const start = new Date(today);
-  start.setDate(start.getDate() - 180);
-  for (const d = new Date(start); d <= today; d.setDate(d.getDate() + 1)) {
-    if (kept(d)) {
-      if (daysWithLog.has(iso(d))) run += 1;
-    } else {
-      best = Math.max(best, run);
-      run = 0;
-    }
-  }
-  best = Math.max(best, run, streak);
-
-  const hits = weekDayHits(logs);
-  const thisWeek = hits.filter(Boolean).length;
-
-  return { streak, bestStreak: best, thisWeek, active: streak > 0 };
 }
 
 // ─── Rolling cycle ───────────────────────────────────────────────────────────
