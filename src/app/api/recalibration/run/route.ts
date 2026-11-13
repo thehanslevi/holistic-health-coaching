@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { errorResponse } from "@/lib/auth";
-import { recomputeAndPersist } from "@/lib/progression";
 import { sendPushToAll } from "@/lib/push";
-import { buildRecalibration } from "@/lib/recalibration";
+import { buildRecalibration, profileCheckBody } from "@/lib/recalibration";
 import { supabase } from "@/lib/supabase";
 
 // Workstream #5 — the monthly trigger. Runs on a Vercel Cron (1st of the month):
-// re-derives baselines so they're fresh, assembles the checklist, and — if
-// anything has drifted — pushes a single reminder to go confirm it. A clean
-// month (nothing drifted) sends nothing rather than a hollow "all good" ping.
+// finds profile notes she hasn't confirmed in a while and, if there are any,
+// pushes a single reminder to check them. Nothing stale sends nothing, rather
+// than a hollow "all good" ping.
 //
 // Auth mirrors the other cron routes: Vercel Cron bearer (CRON_SECRET) or the
 // app passcode.
@@ -27,21 +26,15 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const db = supabase();
-    // Freshen baselines first so the checklist reflects the latest logs.
-    await recomputeAndPersist(db);
-    const recal = await buildRecalibration(db);
+    const recal = await buildRecalibration(supabase());
 
     const dry = req.nextUrl.searchParams.get("dry") === "1";
+    const body = profileCheckBody(recal.count);
     let pushed = false;
-    if (recal.count > 0 && !dry) {
-      const bits: string[] = [];
-      if (recal.baselines.length) bits.push(`${recal.baselines.length} lift ${recal.baselines.length === 1 ? "change" : "changes"} earned`);
-      if (recal.drift.length) bits.push(`${recal.drift.length} to reconcile`);
-      if (recal.stale_profile.length) bits.push(`${recal.stale_profile.length} to confirm`);
+    if (body && !dry) {
       await sendPushToAll({
         title: "Monthly recalibration",
-        body: `${bits.join(" · ")}. A few taps to bring your program current.`,
+        body,
         url: "/?tab=progress",
       });
       pushed = true;
