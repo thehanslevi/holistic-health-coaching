@@ -3,6 +3,39 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-12 · v6.9 — Coach prompt: the seven open questions removed; no aerobic target (LIVE)
+
+Hannah, on the seven open coach-prompt questions: "I want to get rid of all of
+these." She chose removals only: the passages behind them come out of the live
+prompt, with no other plan-fact updates.
+
+- **Coach prompt (private, live):** removed the knee and ankle status lines, the
+  Phase 4 statement of what the phase is for (priority order, "aerobic engine",
+  the aerobic-base nudge), the aerobic target, the yellow-day "cut a set"
+  rule, the cycle-phase prescriptions, the "Session A or C" line, and two old
+  examples (runs, assisted pull-ups) with the assisted pull-up step rule.
+  Leftovers that pointed at removed text were reworded minimally. Applied at
+  her go: Vercel setting updated in place, deployment hrl-owqolszsu;
+  /api/coach/prompt-status reports env, fingerprint bc640364cc0c, which
+  matches the local file. Previous text backed up in private/.
+- **App copy to match (413bb8e):** the coach's daily cycle line describes the
+  phase only; the logger's yellow card and the brief's yellow rule use the
+  plan's core-only version; a Tier A trim follows a yellow or red check-in;
+  get_program's pace example is computed from the plan.
+- **No aerobic target (f1e99b9):** her call. The week card's Aerobic row is a
+  bare count; the aerobic nudge is gone; get_program tells the coach aerobic
+  work is counted with no weekly target.
+
+Checked: 140 tests pass; tsc clean; lint 15. Two independent checks of the
+prompt edits and the code; their findings are fixed (a surviving "aerobic
+engine" sentence, a bike-commute line cut too far, stale comments, a test that
+proved nothing). In the app: Aerobic shows "0", Strength 0/2, Rest 1/1.
+
+Left as is (removals only): the prompt still names Phase 4 and its sessions
+elsewhere, mentions the knee in run and progression rules with no status line
+behind them, and gates hard running "until a substantial aerobic base is
+established".
+
 ## 2026-11-12 · v6.8 — Program review on the current plan (LIVE)
 
 Hannah: the program-review prompts "might be altogether out of date". They
