@@ -3,6 +3,46 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-12 · v6.6 — Watch workouts in the app; push in the iPhone app (BUILT, not live)
+
+Hannah: "I don't see any of my Watch workouts reflected in the app", and the
+iPhone app needs push.
+
+**Watch workouts.** 44 Watch workouts are stored (Aug 20 to Nov 11). They
+reached the server but only the weekly review listed them, and every
+non-run, non-lift was filed as "other".
+- The calendar marks Watch days (hollow green square, "Watch" in the legend)
+  and the day sheet lists them: name, start time, minutes, miles.
+- History lists them between logs, newest first, tagged "watch".
+- The weekly review and the coach summary use the Watch's name for it.
+- The same dedupe as v6.5: Watch strength on a day with a Volt lift log, or a
+  run on a day with a run log, isn't shown twice.
+- The iPhone app now sends the Watch's own name ("Yoga", "Core training",
+  "HIIT"). A one-time pass re-sends everything since Aug 20 so stored ones get
+  their names; the server only fills in names on that pass, never inserts or
+  logs anything from it. Until build 1.2 (3) is installed, older ones show as
+  "Workout" (or Run / Walk / Strength / Swim where the type is known).
+- Unscored runs on the calendar are hollow now, not red.
+
+**Push in the iPhone app.** The morning push only reached the Home Screen web
+app, and that subscription last delivered Sep 27. The iPhone app couldn't
+receive push at all.
+- The app asks for notification permission after the Health sheet, registers
+  with Apple on every launch and sends its device token to
+  `/api/push/subscribe`. It's stored in `hrl_push_subs` as
+  `apns:<development|production>:<token>`; no schema change.
+- `sendPushToAll` sends to iPhone rows over Apple's HTTP/2 API with a signed
+  token (ES256, cached 40 min). A token Apple rejects as gone is pruned, the
+  same as a dead web subscription.
+- Needs two Vercel settings Hannah adds herself: `APNS_KEY` (the .p8 file) and
+  `APNS_KEY_ID`. Without them iPhone rows are skipped and logged; web push is
+  unaffected.
+
+Checked: 114 tests pass (3 new: endpoint round-trip, notification body, the
+signed token verifies against the key's public half); tsc clean; lint at the
+16 existing errors; the iPhone app compiles. Not yet deployed, installed or
+tested end to end.
+
 ## 2026-11-12 · Coach prompt: no default Saturday rest (LIVE)
 
 Hannah: Saturday rest is not her rule. The live coach prompt said "Saturday

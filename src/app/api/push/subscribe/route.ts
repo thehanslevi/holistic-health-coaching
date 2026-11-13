@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAuth, errorResponse } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
-import { sendPushToAll } from "@/lib/push";
+import { apnsEndpoint, sendPushToAll } from "@/lib/push";
 
 // Stores (POST) or removes (DELETE) a Web Push subscription for this device.
 // Single-user app, so every subscription belongs to Hannah; we key on the
@@ -52,6 +52,23 @@ export async function POST(req: NextRequest) {
         { endpoint, recordSuccess: false },
       );
       return NextResponse.json({ test: true, ...result });
+    }
+    // { apns: { token, env } } → the iPhone app's device token (it sends this on
+    // every launch; tokens can change). Stored as an "apns:<env>:<token>" row.
+    if (body?.apns) {
+      const token = String(body.apns.token ?? "").toLowerCase();
+      const env = body.apns.env === "production" ? "production" : body.apns.env === "development" ? "development" : null;
+      if (!env || !/^[0-9a-f]{32,200}$/.test(token)) {
+        return NextResponse.json({ error: "apns.token (hex) and apns.env required" }, { status: 400 });
+      }
+      const { error } = await supabase()
+        .from("hrl_push_subs")
+        .upsert(
+          { endpoint: apnsEndpoint(env, token), p256dh: "apns", auth: "apns", user_agent: req.headers.get("user-agent") ?? "Volt iOS" },
+          { onConflict: "endpoint" },
+        );
+      if (error) throw new Error(error.message);
+      return NextResponse.json({ ok: true, kind: "apns", env });
     }
     const sub = body?.subscription as IncomingSub | undefined;
     if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) {

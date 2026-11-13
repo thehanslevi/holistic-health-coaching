@@ -74,9 +74,24 @@ Entitlements: HealthKit, HealthKit background delivery, Background Modes
 
 ## Push
 
-`@capacitor/push-notifications` → APNs token → POST `/api/push/subscribe`
-(`kind: "apns"`). `sendPushToAll` gains an APNs branch (`@parse/node-apn` or
-Vercel-friendly HTTP/2 client). Web push subscriptions stay for the desktop.
+Built 2026-11-12 (v6.6), no plugin. `PushSync` in `AppDelegate.swift` asks for
+permission after the Health sheet, calls `registerForRemoteNotifications` on
+every launch, and POSTs `{apns: {token, env}}` to `/api/push/subscribe`
+(`env` is `development` for Debug builds installed from the Mac, `production`
+for App Store builds). The server stores it as `apns:<env>:<token>` in
+`hrl_push_subs`. `sendPushToAll` (src/lib/push.ts) sends to those rows over
+HTTP/2 with an ES256 provider token; web push subscriptions stay as they were.
+
+Entitlement: `aps-environment` = `development` (App.entitlements). An App
+Store archive switches it to production automatically.
+
+Vercel settings (production): `APNS_KEY` (the .p8 contents), `APNS_KEY_ID`.
+Optional: `APNS_TEAM_ID` (default MK967HUYK6), `APNS_TOPIC` (default
+com.hrl.volt). To make the key: Apple Developer → Certificates, Identifiers &
+Profiles → Keys → + → Apple Push Notifications service (APNs) → download the
+.p8 (one download only) and note the Key ID.
+
+Test one device: `POST /api/push/subscribe {test: true, endpoint: "apns:development:<token>"}`.
 
 ## What changes in the web app (small)
 

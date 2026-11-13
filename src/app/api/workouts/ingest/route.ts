@@ -21,6 +21,8 @@ type Incoming = {
   distance_mi?: number;
   avg_hr?: number;
   energy_kcal?: number;
+  /** The Watch's own name for the workout ("Yoga", "Core training"). */
+  activity?: string;
 };
 
 function mmss(seconds: number): string {
@@ -42,12 +44,32 @@ export async function POST(req: NextRequest) {
 
     const db = supabase();
     const uuids = list.map((w) => w.uuid).filter(Boolean);
-    const { data: existing } = await db.from("hrl_workouts").select("uuid").in("uuid", uuids);
+    const { data: existing } = await db.from("hrl_workouts").select("uuid, raw, local_date").in("uuid", uuids);
     const known = new Set((existing ?? []).map((r) => r.uuid as string));
+
+    // A workout already stored can come back with more to say: the app now
+    // sends the Watch's activity name, and older rows were filed as "other"
+    // with no name. Fill that in (and a missing local date); nothing else.
+    let named = 0;
+    for (const row of existing ?? []) {
+      const w = list.find((x) => x.uuid === row.uuid);
+      if (!w) continue;
+      const raw = (row.raw ?? {}) as Record<string, unknown>;
+      const patch: Record<string, unknown> = {};
+      if (w.activity && raw.activity !== w.activity) patch.raw = { ...raw, activity: w.activity };
+      if (!row.local_date && w.local_date && /^\d{4}-\d{2}-\d{2}$/.test(w.local_date)) patch.local_date = w.local_date;
+      if (Object.keys(patch).length) {
+        const { error } = await db.from("hrl_workouts").update(patch).eq("uuid", row.uuid as string);
+        if (!error) named++;
+      }
+    }
 
     let logged = 0;
     let inserted = 0;
-    for (const w of list) {
+    // The app's one-time re-send of older workouts only fills in names; it
+    // never inserts (and never logs a run) for anything not already stored.
+    const renameOnly = body?.rename_only === true;
+    for (const w of renameOnly ? [] : list) {
       if (!w.uuid || known.has(w.uuid) || !w.start || !w.end) continue;
       const date = w.local_date && /^\d{4}-\d{2}-\d{2}$/.test(w.local_date) ? w.local_date : localDateOf(w.start);
       let logId: string | null = null;
@@ -119,7 +141,7 @@ export async function POST(req: NextRequest) {
       });
       if (!error) inserted++;
     }
-    return NextResponse.json({ ok: true, seen: list.length, new: inserted, logged });
+    return NextResponse.json({ ok: true, seen: list.length, new: inserted, logged, named });
   } catch (e) {
     return errorResponse(e);
   }

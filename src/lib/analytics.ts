@@ -621,7 +621,30 @@ export function weekLabel(weekStart: string, now: Date = new Date()): string {
 }
 
 /** A Watch workout with no Volt log behind it (from /api/workouts). */
-export type WatchWorkout = { key: string; date: string; type: string; minutes?: number };
+export type WatchWorkout = {
+  key: string;
+  date: string;
+  type: string;
+  minutes?: number;
+  distanceMi?: number | null;
+  /** The Watch's own name for it ("Yoga", "Core training"), when the app sent one. */
+  activity?: string | null;
+  startedAt?: string;
+};
+
+const COARSE_LABEL: Record<string, string> = {
+  running: "Run",
+  walking: "Walk",
+  cycling: "Ride",
+  swimming: "Swim",
+  strength: "Strength",
+  cardio: "Cardio",
+};
+
+/** What to call a Watch workout on screen. */
+export function watchLabel(w: Pick<WatchWorkout, "type" | "activity">): string {
+  return w.activity || COARSE_LABEL[w.type] || "Workout";
+}
 
 /** Watch strength: counts once a day unless a Volt lift log exists that day. */
 export const WATCH_STRENGTH_RE = /strength|functional|core/i;

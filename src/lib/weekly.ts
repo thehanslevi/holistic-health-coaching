@@ -1,3 +1,4 @@
+import { watchLabel } from "@/lib/analytics";
 import { STAIRS_OPTIONS, parseScore, type SessionKey } from "@/lib/program";
 import type { ProgramSessions } from "@/lib/program-resolve";
 import { MODE_LABEL, kneeScores, plannedText, sessionView } from "@/lib/log-view";
@@ -22,6 +23,8 @@ export type LooseWorkout = {
   date: string;
   type: string;
   minutes: number;
+  /** The Watch's own name for it, when the app sent one. */
+  activity?: string | null;
   distanceMi: number | null;
   source: string;
 };
@@ -114,7 +117,7 @@ export function weekReview(input: {
       .map((r) => ({ date: r.logged_at, what: r.data.modality, minutes: Number(r.data.duration) || null, source: "logged" as const })),
     ...loose
       .filter((w) => !/strength|functional|core|running/i.test(w.type))
-      .map((w) => ({ date: w.date, what: `${w.type} (watch)`, minutes: Math.round(w.minutes) || null, source: "watch" as const })),
+      .map((w) => ({ date: w.date, what: `${watchLabel(w)} (watch)`, minutes: Math.round(w.minutes) || null, source: "watch" as const })),
   ].sort((a, b) => a.date.localeCompare(b.date));
 
   // Next-morning responses: every gym session the plan checks, and every run.
@@ -289,7 +292,7 @@ export function coachSummary(input: {
     }
   }
   for (const w of (input.looseWorkouts ?? []).filter((x) => x.date >= from && x.date <= input.today)) {
-    L.push(`- ${fmt(w.date)} · ${w.type} on the watch, not logged in Volt · ${Math.round(w.minutes)} min${w.distanceMi ? ` · ${w.distanceMi} mi` : ""}`);
+    L.push(`- ${fmt(w.date)} · ${watchLabel(w)} on the watch, not logged in Volt · ${Math.round(w.minutes)} min${w.distanceMi ? ` · ${w.distanceMi} mi` : ""}`);
   }
 
   const trends = liftTrends(input.logs, input.sessions, config);

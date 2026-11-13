@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
     const since = new URL(req.url).searchParams.get("since") ?? daysAgoISO(70);
     const { data, error } = await supabase()
       .from("hrl_workouts")
-      .select("uuid, type, started_at, duration_s, distance_mi, source, local_date, status, log_id")
+      .select("uuid, type, started_at, duration_s, distance_mi, source, local_date, status, log_id, activity:raw->>activity")
       .is("log_id", null)
       .neq("status", "dismissed")
       .gte("started_at", `${since}T00:00:00Z`)
@@ -27,6 +27,10 @@ export async function GET(req: NextRequest) {
         minutes: Math.round(((w.duration_s as number) ?? 0) / 60),
         distanceMi: (w.distance_mi as number | null) ?? null,
         source: (w.source as string | null) ?? "healthkit",
+        // What the Watch called it ("Yoga", "Core training"); older rows only
+        // have the coarse type.
+        activity: ((w as { activity?: string | null }).activity as string | null) ?? null,
+        startedAt: w.started_at as string,
       })),
     );
   } catch (e) {

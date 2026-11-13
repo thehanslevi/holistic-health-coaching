@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client";
-import { lastSessionLog, sessionVolume } from "@/lib/analytics";
+import { lastSessionLog, sessionVolume, watchLabel, watchNotLogged, type WatchWorkout } from "@/lib/analytics";
 import { formatLogAsText } from "@/lib/format";
 import { runTraffic } from "@/lib/program";
 import { isWatchOnlyStrength } from "@/lib/format";
@@ -198,8 +198,41 @@ function ImportBanner() {
   );
 }
 
+/** A Watch workout with no Volt log behind it: shown, not editable. */
+function WatchCard({ w }: { w: WatchWorkout }) {
+  const when = w.startedAt
+    ? new Date(w.startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+    : null;
+  return (
+    <Card className="mb-2">
+      <div className="flex items-center justify-between gap-2 p-3.5">
+        <div className="min-w-0">
+          <div className="text-sm font-semibold text-ink truncate">{watchLabel(w)}</div>
+          <div className="text-[11px] text-muted num mt-0.5">
+            {[w.date, when, w.distanceMi ? `${w.distanceMi} mi` : null].filter(Boolean).join(" · ")}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {w.minutes ? <Chip>{w.minutes} min</Chip> : null}
+          <Chip>watch</Chip>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 export default function HistoryList() {
-  const { logs, logsLoading } = useApp();
+  const { logs, logsLoading, watch } = useApp();
+  // Volt logs and Watch-only workouts, newest first. Watch workouts that are a
+  // same-day Volt log of the same kind are left out (watchNotLogged).
+  const items = useMemo(
+    () =>
+      [
+        ...logs.map((row) => ({ key: row.id, date: row.logged_at, at: row.created_at, row, w: null as WatchWorkout | null })),
+        ...watchNotLogged(logs, watch).map((w) => ({ key: `w-${w.key}`, date: w.date, at: w.startedAt ?? w.date, row: null as LogRow | null, w })),
+      ].sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at)),
+    [logs, watch],
+  );
   return (
     <div>
       <ImportBanner />
@@ -207,10 +240,10 @@ export default function HistoryList() {
         <div className="py-10 text-center">
           <Dots />
         </div>
-      ) : logs.length === 0 ? (
+      ) : items.length === 0 ? (
         <EmptyState title="No sessions logged yet" hint="Your history builds here as you train." />
       ) : (
-        logs.map((row) => <LogCard key={row.id} row={row} />)
+        items.map((i) => (i.row ? <LogCard key={i.key} row={i.row} /> : i.w ? <WatchCard key={i.key} w={i.w} /> : null))
       )}
     </div>
   );

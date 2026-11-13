@@ -15,6 +15,7 @@ import {
 import { Button, TrafficLight, type Light } from "@/components/ui";
 import { LogEditor } from "@/components/train/LogEditor";
 import { useApp } from "@/components/AppShell";
+import { watchLabel, watchNotLogged, type WatchWorkout } from "@/lib/analytics";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -27,10 +28,13 @@ const fmt = (d: Date) =>
 const parse = (s: string) => new Date(s + "T12:00:00");
 const todayStr = fmt(new Date());
 
-type DayMark = { session: boolean; run: Light | null; xtrain: boolean };
+type DayMark = { session: boolean; run: Light | null; xtrain: boolean; watch: boolean };
 
 export default function CalendarOverlay({ onClose }: { onClose: () => void }) {
-  const { logs, goTrain } = useApp();
+  const { logs, goTrain, watch } = useApp();
+  // Watch workouts with no same-day Volt log of the same kind: they show as
+  // their own entries instead of only feeding the week's counts.
+  const watchShown = useMemo(() => watchNotLogged(logs, watch), [logs, watch]);
   const now = new Date();
   const [viewY, setViewY] = useState(now.getFullYear());
   const [viewM, setViewM] = useState(now.getMonth());
@@ -52,17 +56,23 @@ export default function CalendarOverlay({ onClose }: { onClose: () => void }) {
     const m: Record<string, DayMark> = {};
     for (const row of logs) {
       const d = row.logged_at;
-      const cur = m[d] ?? { session: false, run: null, xtrain: false };
+      const cur = m[d] ?? { session: false, run: null, xtrain: false, watch: false };
       if (isSessionLog(row)) cur.session = true;
       else if (isRunLog(row)) cur.run = runTraffic(row.data.run_am_knee, row.data.run_am_ankle).light;
       else if (isXtrainLog(row)) cur.xtrain = true;
       m[d] = cur;
     }
+    for (const w of watchShown) {
+      const cur = m[w.date] ?? { session: false, run: null, xtrain: false, watch: false };
+      cur.watch = true;
+      m[w.date] = cur;
+    }
     return m;
-  }, [logs]);
+  }, [logs, watchShown]);
 
+  // A run with no next-morning check is unscored, not a red "stop": hollow.
   const dotColor = (l: Light) =>
-    l === "green" ? "bg-go" : l === "yellow" ? "bg-hold" : "bg-stop";
+    l === "green" ? "bg-go" : l === "yellow" ? "bg-hold" : l === "red" ? "bg-stop" : "border border-faint";
 
   // ── Month grid ──
   const first = new Date(viewY, viewM, 1);
@@ -159,6 +169,7 @@ export default function CalendarOverlay({ onClose }: { onClose: () => void }) {
                       {mark?.session && <span className="w-1.5 h-1.5 bg-accent" />}
                       {mark?.run && <span className={`w-1.5 h-1.5 ${dotColor(mark.run)}`} />}
                       {mark?.xtrain && <span className="w-1.5 h-1.5 bg-line-strong" />}
+                      {mark?.watch && <span className="w-1.5 h-1.5 border border-accent" />}
                       {!mark && chk && (
                         <span className={`w-1.5 h-1.5 ${dotColor(chk.readiness)} opacity-40`} />
                       )}
@@ -179,12 +190,16 @@ export default function CalendarOverlay({ onClose }: { onClose: () => void }) {
               <span className="flex items-center gap-1.5 label !text-[9px]">
                 <span className="w-1.5 h-1.5 bg-line-strong" /> Cross
               </span>
+              <span className="flex items-center gap-1.5 label !text-[9px]">
+                <span className="w-1.5 h-1.5 border border-accent" /> Watch
+              </span>
             </div>
           </>
         ) : (
           <DayDetail
             date={selected}
             logs={logs}
+            watchItems={watchShown.filter((w) => w.date === selected)}
             checkin={checkins[selected] ?? null}
             onBack={() => setSelected(null)}
             onClose={onClose}
@@ -204,6 +219,7 @@ export default function CalendarOverlay({ onClose }: { onClose: () => void }) {
 function DayDetail({
   date,
   logs,
+  watchItems,
   checkin,
   onBack,
   onClose,
@@ -212,6 +228,7 @@ function DayDetail({
 }: {
   date: string;
   logs: LogRow[];
+  watchItems: WatchWorkout[];
   checkin: Checkin | null;
   onBack: () => void;
   onClose: () => void;
@@ -305,7 +322,7 @@ function DayDetail({
       <div className="label mb-2">Logged · {dayLogs.length}</div>
       {dayLogs.length === 0 ? (
         <div className="text-xs text-faint border border-dashed border-line p-4 text-center mb-4">
-          Nothing logged this day.
+          {watchItems.length ? "Nothing logged in Volt this day." : "Nothing logged this day."}
         </div>
       ) : (
         <div className="space-y-2 mb-4">
@@ -335,6 +352,32 @@ function DayDetail({
             );
           })}
         </div>
+      )}
+
+      {/* Recorded by the Watch, with no Volt log of the same kind that day */}
+      {watchItems.length > 0 && (
+        <>
+          <div className="label mb-2">Watch · {watchItems.length}</div>
+          <div className="space-y-2 mb-4">
+            {watchItems.map((w) => (
+              <div key={w.key} className="border border-line p-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-ink truncate">{watchLabel(w)}</div>
+                  <div className="text-[11px] text-muted num mt-0.5">
+                    {[
+                      w.startedAt ? new Date(w.startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : null,
+                      w.minutes ? `${w.minutes} min` : null,
+                      w.distanceMi ? `${w.distanceMi} mi` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                </div>
+                <span className="w-2 h-2 border border-accent shrink-0" aria-hidden />
+              </div>
+            ))}
+          </div>
+        </>
       )}
 
       {/* Backfill actions */}

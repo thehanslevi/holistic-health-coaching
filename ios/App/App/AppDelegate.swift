@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import UserNotifications
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -23,6 +24,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         let loaded = bridgeVC?.webView.map { !$0.isLoading && $0.url != nil } ?? false
         if loaded || attempt >= 40 {
             HealthSync.shared.start()
+            // Push permission after Health's sheet (iOS queues the two).
+            PushSync.shared.start()
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -50,7 +53,20 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // delivery was missed.
         // The one-time backfill retries here too: iOS can keep the app alive
         // for days without a fresh launch.
-        HealthSync.shared.syncAll(reason: "foreground") { HealthSync.shared.backfillIfNeeded() }
+        HealthSync.shared.syncAll(reason: "foreground") {
+            HealthSync.shared.backfillIfNeeded()
+            HealthSync.shared.renameWorkoutsIfNeeded()
+        }
+    }
+
+    // MARK: - Push (APNs)
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        PushSync.shared.didRegister(token: deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        print("[push] registration failed: \(error.localizedDescription)")
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
@@ -70,4 +86,51 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return ApplicationDelegateProxy.shared.application(application, continue: userActivity, restorationHandler: restorationHandler)
     }
 
+}
+
+// MARK: - Native push
+//
+// The morning push used to reach only the Home Screen web app; this app had no
+// way to receive one. Ask once, register with APNs on every launch (tokens can
+// change), and hand the token to the server, which sends to it alongside web
+// push (src/lib/push.ts). Debug builds (dev-signed, installed from the Mac) use
+// Apple's development push service; App Store builds use production.
+final class PushSync: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = PushSync()
+    private let base = URL(string: "https://holistic-health-coaching.vercel.app")!
+
+    func start() {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else { return }
+            DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
+        }
+    }
+
+    func didRegister(token: Data) {
+        let hex = token.map { String(format: "%02x", $0) }.joined()
+        #if DEBUG
+        let env = "development"
+        #else
+        let env = "production"
+        #endif
+        guard let body = try? JSONSerialization.data(withJSONObject: ["apns": ["token": hex, "env": env]]) else { return }
+        var req = URLRequest(url: base.appendingPathComponent("/api/push/subscribe"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Volt-iOS/1 Push", forHTTPHeaderField: "User-Agent")
+        req.httpBody = body
+        req.timeoutInterval = 20
+        URLSession.shared.dataTask(with: req) { _, _, _ in }.resume()
+    }
+
+    // Show the banner even while the app is open.
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound, .list])
+    }
 }

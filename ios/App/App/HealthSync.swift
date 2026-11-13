@@ -38,7 +38,10 @@ final class HealthSync {
     store.requestAuthorization(toShare: nil, read: read) { granted, _ in
       guard granted else { return }
       self.enableBackgroundDelivery()
-      self.syncAll(reason: "launch") { self.backfillIfNeeded() }
+      self.syncAll(reason: "launch") {
+        self.backfillIfNeeded()
+        self.renameWorkoutsIfNeeded()
+      }
     }
   }
 
@@ -138,7 +141,7 @@ final class HealthSync {
       let cal = Calendar.current
       let weekAgo = cal.date(byAdding: .day, value: -7, to: cal.startOfDay(for: Date()))!
       group.enter(); self.syncMetrics(from: weekAgo, to: Date()) { _ in group.leave() }
-      group.enter(); self.syncWorkouts { group.leave() }
+      group.enter(); self.syncWorkouts(since: cal.date(byAdding: .day, value: -14, to: Date())!) { _ in group.leave() }
       group.notify(queue: self.queue) {
         self.inFlight = false
         self.lastSyncAt = Date()
@@ -271,10 +274,60 @@ final class HealthSync {
 
   // MARK: Workouts → /api/workouts/ingest
 
-  private func syncWorkouts(done: @escaping () -> Void) {
-    let cal = Calendar.current
-    let start = cal.date(byAdding: .day, value: -14, to: Date())!
-    let q = HKSampleQuery(sampleType: workouts, predicate: HKQuery.predicateForSamples(withStart: start, end: Date()), limit: HKObjectQueryNoLimit, sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)]) { _, samples, _ in
+  /// What the Watch calls the workout. The coarse `type` above drives counting
+  /// (strength, runs, aerobic); this is the name people recognise, shown in the
+  /// app. Anything without a mapping is just "Workout".
+  private func activityName(_ t: HKWorkoutActivityType) -> String {
+    switch t {
+    case .running: return "Run"
+    case .walking: return "Walk"
+    case .hiking: return "Hike"
+    case .cycling: return "Ride"
+    case .swimming: return "Swim"
+    case .traditionalStrengthTraining: return "Strength"
+    case .functionalStrengthTraining: return "Functional strength"
+    case .coreTraining: return "Core training"
+    case .highIntensityIntervalTraining: return "HIIT"
+    case .yoga: return "Yoga"
+    case .pilates: return "Pilates"
+    case .barre: return "Barre"
+    case .flexibility: return "Flexibility"
+    case .mindAndBody: return "Mind and body"
+    case .cooldown: return "Cooldown"
+    case .mixedCardio: return "Mixed cardio"
+    case .elliptical: return "Elliptical"
+    case .rowing: return "Rowing"
+    case .stairClimbing: return "Stair climbing"
+    case .stairs: return "Stairs"
+    case .crossTraining: return "Cross training"
+    case .kickboxing: return "Kickboxing"
+    case .boxing: return "Boxing"
+    case .martialArts: return "Martial arts"
+    case .tennis: return "Tennis"
+    case .waterFitness: return "Water fitness"
+    case .preparationAndRecovery: return "Recovery"
+    default: return "Workout"
+    }
+  }
+
+  // One-time: re-send workouts since Aug 20 so the ones already stored (filed
+  // as "other") get their names. The server only fills in names on this pass;
+  // it never inserts or logs anything new from it.
+  private let workoutNamesKey = "volt.workoutNames.v1.done"
+
+  func renameWorkoutsIfNeeded() {
+    queue.async {
+      guard !UserDefaults.standard.bool(forKey: self.workoutNamesKey) else { return }
+      let since = Calendar.current.date(from: DateComponents(year: 2026, month: 8, day: 20))!
+      self.syncWorkouts(since: since, renameOnly: true) { ok in
+        if ok { UserDefaults.standard.set(true, forKey: self.workoutNamesKey) }
+      }
+    }
+  }
+
+  private func syncWorkouts(since start: Date, renameOnly: Bool = false, done: @escaping (Bool) -> Void) {
+    let q = HKSampleQuery(sampleType: workouts, predicate: HKQuery.predicateForSamples(withStart: start, end: Date()), limit: HKObjectQueryNoLimit, sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)]) { _, samples, error in
+      if error != nil { done(false); return }
       let iso = ISO8601DateFormatter()
       var out: [[String: Any]] = []
       for w in (samples as? [HKWorkout]) ?? [] {
@@ -292,6 +345,7 @@ final class HealthSync {
         var item: [String: Any] = [
           "uuid": w.uuid.uuidString,
           "type": kind,
+          "activity": self.activityName(w.workoutActivityType),
           // The calendar day in HER timezone — the server must not derive this
           // from the UTC instant (an evening run would land on tomorrow).
           "local_date": local.string(from: w.startDate),
@@ -310,8 +364,10 @@ final class HealthSync {
         }
         out.append(item)
       }
-      guard !out.isEmpty else { done(); return }
-      self.post(path: "/api/workouts/ingest", body: ["workouts": out]) { _ in done() }
+      guard !out.isEmpty else { done(true); return }
+      var body: [String: Any] = ["workouts": out]
+      if renameOnly { body["rename_only"] = true }
+      self.post(path: "/api/workouts/ingest", body: body, done: done)
     }
     store.execute(q)
   }
