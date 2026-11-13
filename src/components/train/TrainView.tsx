@@ -13,7 +13,6 @@ import SessionLogger from "@/components/train/SessionLogger";
 import RunHub from "@/components/train/RunHub";
 import XtrainLogger from "@/components/train/XtrainLogger";
 import HistoryList from "@/components/train/HistoryList";
-import ProgressionReview from "@/components/train/ProgressionReview";
 import ProgramReview from "@/components/train/ProgramReview";
 import ProgramView from "@/components/train/ProgramView";
 import PlansView from "@/components/train/PlansView";
@@ -25,7 +24,6 @@ type Screen =
   | { name: "session"; key: SessionKey; date?: string; mode?: SessionMode }
   | { name: "run"; date?: string }
   | { name: "xtrain"; date?: string }
-  | { name: "progression" }
   | { name: "program-review" }
   | { name: "program" }
   | { name: "plans" };
@@ -69,8 +67,6 @@ export default function TrainView() {
     return <RunHub initialDate={screen.date} onClose={() => setScreen({ name: "home" })} />;
   if (screen.name === "xtrain")
     return <XtrainLogger initialDate={screen.date} onClose={() => setScreen({ name: "home" })} />;
-  if (screen.name === "progression")
-    return <ProgressionReview onClose={() => setScreen({ name: "home" })} />;
   if (screen.name === "program-review")
     return <ProgramReview onClose={() => setScreen({ name: "home" })} />;
   if (screen.name === "plans") return <PlansView onClose={() => setScreen({ name: "home" })} />;
@@ -78,7 +74,9 @@ export default function TrainView() {
     return (
       <ProgramView
         onClose={() => setScreen({ name: "home" })}
-        onOpenProgression={() => setScreen({ name: "progression" })}
+        // "Let the coach propose" on a new phase lands on the program review:
+        // the old per-lift bump review is retired.
+        onOpenProgression={() => setScreen({ name: "program-review" })}
       />
     );
 
@@ -170,23 +168,6 @@ export default function TrainView() {
               <div className="text-[11px] text-muted mt-0.5">Zone 2 · swim · sauna · walk</div>
             </Card>
           </div>
-
-          <Card
-            onClick={() => setScreen({ name: "progression" })}
-            className="p-3.5 mb-2 border-accent/40"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="display text-[13px] tracking-[0.06em] text-accent">
-                  Progression review
-                </div>
-                <div className="text-[11px] text-muted mt-0.5">
-                  Have the coach check if any lift has earned a bump
-                </div>
-              </div>
-              <span className="text-accent text-lg">→</span>
-            </div>
-          </Card>
 
           <Card
             onClick={() => setScreen({ name: "program-review" })}

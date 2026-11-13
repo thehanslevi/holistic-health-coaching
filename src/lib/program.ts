@@ -244,10 +244,10 @@ export const SESSIONS: Record<SessionKey, Session> = {
     ],
     cooldown: ["Easy walking — 2–3 min"],
   },
-  // Short gym version: the essentials of R1 at the same dose, nothing else. The
-  // lifts keep R1's ids so every set compares against the same lift's history.
-  // Counts once toward the weekly floor; never advances the gym progression
-  // (PROGRESSION_SESSIONS is R1 only). Edit it under Train → Plans.
+  // Phase 5's short gym version (archived with R1): R1's essentials at the same
+  // dose, nothing else. The lifts keep R1's ids so every set compares against
+  // the same lift's history. It counted once toward the weekly floor and never
+  // advanced the gym progression.
   S1: {
     label: "Short Gym Version",
     subtitle: "R1 essentials only · counts toward the week, doesn't move the progression",
@@ -384,7 +384,7 @@ export const SESSIONS: Record<SessionKey, Session> = {
   },
 };
 
-// S1 is derived, not retyped: R1's essential (Tier A) lifts at the same dose.
+// S1 (archived) is derived, not retyped: R1's essential (Tier A) lifts at the same dose.
 SESSIONS.S1.exercises = SESSIONS.R1.exercises
   .filter((e) => (e.tier ?? "A") === "A")
   .map((e) => ({ ...e }));
@@ -395,7 +395,7 @@ export const SESSION_ORDER: SessionKey[] = ["A", "B", "R1", "S1", "H1", "L1", "U
 /**
  * The sessions this phase actually trains. Everything else in SESSIONS stays so
  * earlier logs keep their labels and exercise names, but it isn't offered as
- * current work — and the progression engines only reason about these.
+ * current work.
  */
 export const ACTIVE_SESSIONS: SessionKey[] = ["A", "B", "H1"];
 
@@ -410,10 +410,10 @@ export const PROGRESSION_SESSIONS: SessionKey[] = ["A", "B"];
 
 // ─── Rolling training model ──────────────────────────────────────────────────
 //
-// Nothing is pinned to a weekday. In the restart phase there is one gym workout
-// (R1), done twice a week with at least 48 hours between the two. The next one is
-// chosen from when the last one happened and how she's recovering — not from what
-// day it is.
+// Nothing is pinned to a weekday. Phase 6 alternates two gym workouts, A and B,
+// twice a week with at least 48 hours between the two. The next one is chosen
+// from when the last one happened and how she's recovering — not from what day
+// it is.
 
 /** The strength rotation. Phase 6 alternates A and B. */
 export const SESSION_SEQUENCE: SessionKey[] = ["A", "B"];
@@ -426,7 +426,7 @@ export const SESSION_SEQUENCE: SessionKey[] = ["A", "B"];
  * over the window and a weekly rate share a unit — no scaling, no mismatch.
  */
 export const ROLLING_TARGETS = {
-  /** Strength sessions per week: R1 at the gym, or H1 at home in its place. */
+  /** Strength sessions per week: A or B at the gym, or H1 at home in its place. */
   strength: 2,
   /** Easy aerobic (predominantly Zone 2) sessions per week. */
   zone2Min: 2,
@@ -459,12 +459,11 @@ export const ROLLING_RULES: string[] = [
   "H1 (home fallback) counts once toward the weekly two and never advances progression.",
 ];
 
-// ─── Restart progression ladder ──────────────────────────────────────────────
+// ─── Next-morning stairs check ───────────────────────────────────────────────
 //
-// What decides the next step is how the left knee handled ordinary stairs the
-// morning after each gym session — not the weights. Each step is offered ONE at a
-// time and only applied once she confirms it. "Shakier" means go back to the last
-// dose she tolerated.
+// How ordinary stairs felt the morning after a gym session. It gates lower-body
+// increases in the active plan (see ROLLING_RULES); the Phase 5 restart ladder it
+// used to drive lives on as plan data in src/lib/plan.ts.
 
 export type StairsResponse = "steadier" | "same" | "shakier" | "no_stairs";
 
@@ -480,57 +479,6 @@ export const STAIRS_OPTIONS: { value: StairsResponse; label: string }[] = [
 export function isTolerated(r: StairsResponse | null | undefined): boolean {
   return r === "same" || r === "steadier";
 }
-
-export type LadderStep = {
-  key: "sit_to_stand" | "bridge_set2" | "curl_set2";
-  /** Total well-tolerated gym sessions before this step can be offered. */
-  after: number;
-  /** What the coach offers, in plain words. */
-  offer: string;
-  /** Has this step already been applied to the live R1 session? */
-  applied: (r1: Session) => boolean;
-};
-
-const findIn = (r1: Session, re: RegExp) => r1.exercises.find((e) => re.test(e.name) || re.test(e.id));
-
-export const RESTART_LADDER: LadderStep[] = [
-  {
-    key: "sit_to_stand",
-    after: 2,
-    offer:
-      "Add a high-bench sit-to-stand: 1 × 6, bodyweight, both feet, 3 seconds to sit back down — ONLY if ordinary chair rises already feel steady and comfortable. On the day she first tries it, every other lower-body weight and set count stays exactly where it is.",
-    applied: (r1) => !!findIn(r1, /sit.?to.?stand/i),
-  },
-  {
-    key: "bridge_set2",
-    after: 4,
-    offer: "Add a second set of floor glute bridges (2 × 10, bodyweight).",
-    applied: (r1) => (findIn(r1, /glute.?bridge/i)?.sets ?? 0) >= 2,
-  },
-  {
-    key: "curl_set2",
-    after: 6,
-    offer: "Add a second set of leg curls (2 × 10, same weight, 2-second lower).",
-    applied: (r1) => (findIn(r1, /leg.?curl/i)?.sets ?? 0) >= 2,
-  },
-];
-
-/**
- * How lifts progress this phase. "ladder": only through the restart ladder above,
- * one confirmed step at a time — the automatic target-bump and drift engines
- * stand down so they can't propose a weight jump the ladder hasn't reached.
- * "double": the usual double-progression proposals.
- */
-// Phase 6 note: progression is driven by the ACTIVE PLAN's own rules
-// (src/lib/plan.ts, src/lib/progress.ts), confirmed by her. "ladder" here keeps
-// the older automatic proposal engines (progression.ts, recalibration.ts)
-// switched off so they can't offer competing weight bumps.
-export const PROGRESSION_MODE: "ladder" | "double" = "ladder";
-
-/** After the ladder: once bench, row, bridge and leg curl are all at two sets,
- *  build toward 12 clean reps per set before adding any weight. */
-export const RESTART_AFTER_LADDER =
-  "All four main lifts (DB bench, row, glute bridge, leg curl) are at two sets. Now build toward 12 clean reps per set before increasing any weight — then the smallest weight step, one lift at a time, each confirmed by her first.";
 
 /** Plain label for a tier (undefined tiers on C1/G1 read as essential). */
 export function tierLabel(tier?: Tier): string {
