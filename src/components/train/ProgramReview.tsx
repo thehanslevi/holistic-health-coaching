@@ -17,7 +17,7 @@ export default function ProgramReview({ onClose }: { onClose: () => void }) {
     setLoading(true);
     setError(null);
     api<{ content: string }>(`/api/program/review${refresh ? "?refresh=1" : ""}`)
-      .then((r) => setContent(r.content))
+      .then((r) => (r.content ? setContent(r.content) : setError("Couldn't build the review. Try again.")))
       .catch(() => setError("Couldn't build the review. Try again."))
       .finally(() => setLoading(false));
   };

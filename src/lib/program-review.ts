@@ -119,7 +119,9 @@ const monthDay = (iso: string) =>
  */
 export function firstWeeksLine(input: { today: string; startedOn: string; rotationLogged: number; config: PlanConfig }): string {
   const until = daysAfterISO(14, input.startedOn);
-  const watch = "set counts stay as written, so tell me what to watch for in the first sessions instead of changing the structure.";
+  // The plan's rule freezes working-set counts, not the exercise list.
+  const watch =
+    "set counts on the current exercises stay as written: no added or removed sets and no cut-backs. Swapping or adding an exercise is fine; also tell me what to watch for in the first sessions.";
   if (input.today < until) return `The plan is in its first two weeks (until ${monthDay(until)}): ${watch}`;
   if (input.rotationLogged < 2) {
     return `Fewer than two full ${rotationOf(input.config).join("/")} sessions are logged on this plan so far: ${watch}`;
@@ -160,7 +162,9 @@ Plain and specific.`;
 // against the next session, same-day health numbers) and would reject a sound
 // review. No rule here names an exercise or a joint.
 
-export const REVIEW_RULES = new Set(["weekday", "reps-left-dropped"]);
+// Weekday names only. The reps-left rule is for load calls, and the review is
+// told not to make any; on structural advice ("add a set at 5+ reps") it misfires.
+export const REVIEW_RULES = new Set(["weekday"]);
 
 const RULE_WORDS: Record<string, string> = {
   weekday: "named a weekday; name workouts, never weekdays",
@@ -202,14 +206,16 @@ export type ProgramReviewInputs = {
   phase_id: string | null;
   /** Newest live hrl_program_changes row for that plan: any edit or undo moves it. */
   change_id: string | null;
+  /** Name, focus and start date: edited on the Program screen without a change row. */
+  plan_meta?: string;
   context: string;
   lookups: { name: string; input: unknown; result?: string }[];
   guard: { first_draft_violations: Violation[]; retried: boolean; final_violations: Violation[] };
 };
 
 /** A cached review is only good for the plan as it stood when it was written. */
-export function cacheMatches(inputs: unknown, phaseId: string | null, changeId: string | null): boolean {
+export function cacheMatches(inputs: unknown, phaseId: string | null, changeId: string | null, planMeta = ""): boolean {
   if (!inputs || typeof inputs !== "object") return false;
   const i = inputs as Partial<ProgramReviewInputs>;
-  return "phase_id" in i && "change_id" in i && i.phase_id === phaseId && i.change_id === changeId;
+  return "phase_id" in i && "change_id" in i && i.phase_id === phaseId && i.change_id === changeId && (i.plan_meta ?? "") === planMeta;
 }

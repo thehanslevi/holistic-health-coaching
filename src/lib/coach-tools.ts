@@ -820,6 +820,11 @@ export const COACH_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS, ...JOURNAL_TOOLS, web
  */
 export const COACH_UNATTENDED_TOOLS = [...READ_TOOLS, ...JOURNAL_TOOLS];
 
+// The program review proposes changes she hasn't accepted, so it can read the
+// decision journal but never write to it (a recorded "add X" would bind the
+// morning brief to a suggestion).
+export const COACH_REVIEW_TOOLS = [...READ_TOOLS, getDecisionHistory];
+
 /** What to show her while the coach is off looking something up. */
 export function toolStatusLabel(name: string, input: unknown): string {
   const arg = (input ?? {}) as Record<string, unknown>;

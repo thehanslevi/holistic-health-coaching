@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
-import type { Recalibration, StaleProfileItem } from "@/lib/recalibration";
+import { PROFILE_STALE_DAYS, type Recalibration, type StaleProfileItem } from "@/lib/recalibration";
 import { Button } from "@/components/ui";
 
 // Workstream #5 — the monthly recalibration, surfaced inline on Progress.
@@ -51,7 +51,9 @@ export default function RecalibrationCard() {
         <div className="num text-[13px] text-accent">{total}</div>
       </div>
       <div className="text-[12px] text-muted leading-snug mt-1 mb-3.5">
-        Profile notes not confirmed in 45 days. Check they&apos;re still true.
+        {total === 1
+          ? `Profile note not confirmed in ${PROFILE_STALE_DAYS} days. Check it's still true.`
+          : `Profile notes not confirmed in ${PROFILE_STALE_DAYS} days. Check they're still true.`}
       </div>
 
       {recal.stale_profile.map((e) => (

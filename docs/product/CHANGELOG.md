@@ -3,6 +3,51 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-12 · v6.8 — Program review on the current plan (BUILT, not live)
+
+Hannah: the program-review prompts "might be altogether out of date". They
+were. The program review last ran Aug 17; it read a code copy of the plan,
+ran an older model with no lookups, hardcoded goals and joints from earlier
+phases, asked for 3–5 changes in a plan's first weeks, and fed in an analysis
+block that said "target ~4-5" and flagged every plan-compliant week as under
+the lean-mass threshold. The Progression review card and the Monday proposal
+job were switched off and always empty.
+
+Hannah's calls (2026-11-12): no lean-mass flag (the coach judges from her
+profile); the review names no joints itself (the plan's rules reach the coach
+with the plan); judge against this phase and her long-term goals equally;
+remove the Progression review card.
+
+- **Program review rebuilt** on the coach path the weekly review uses: the
+  live plan (resolved snapshot and config, every note in full), the plan's
+  rules and lift calls from buildCoachCore, read-only lookups (it can read the
+  decision journal, never write to it), up to 3 recommendations naming the
+  workout (A, B or the home fallback) and core or optional. First two weeks:
+  set counts on the current exercises stay as written; swaps and adds are
+  fine. A weekday-name guard with one retry; an empty answer retries, then
+  shows Retry instead of a blank screen. Cached per day and per plan state
+  (plan, last change, name, focus, start date).
+- **Retired:** coach-analysis.ts (the stale analysis block and lean-mass
+  flag), the Progression review card and screen, the proposal engine
+  (progression.ts, /api/program/propose, /api/program/recalibrate and its
+  Monday cron, /api/proposals, the Today "earned a change" card), and the
+  recalibration drift and "Earned" sections. Monthly recalibration now only
+  asks her to re-confirm profile notes older than 45 days.
+- **Coach tab context** is now just the summary the tab shows.
+- **Weekly review prompt:** the joint read is the next-morning stairs answers
+  and symptoms, not running.
+- New-phase "Let the coach propose" opens the program review.
+
+Checked: 141 tests pass (13 new for the review); tsc clean; lint 15 (one old
+error left with a deleted file). Built by three builders in separate
+worktrees, merged; reviewed by 3 reviewers with 2 skeptics per finding; all
+six upheld findings fixed (journal writes, blank screen, cache key, the
+first-weeks wording, a guard rule that misfired on structural advice, the
+recalibration card's singular). In the app: Train has no Progression card;
+the program review ran on her data in about two minutes and gave three
+labelled recommendations; Progress shows the profile-only recalibration
+card.
+
 ## 2026-11-12 · v6.7 — The week card names each day (LIVE)
 
 Hannah: Today said she'd moved a day, but This week showed it in no row. The
@@ -47,10 +92,9 @@ at Hannah's go). Checked on production: the app loads, /api/workouts returns
 this week's three Yoga sessions with names, and the live code includes the
 strip.
 
-Not changed, for Hannah: the program-review prompt (coach-analysis.ts) still
-says strength "target ~4-5" and flags under 3 lifts a week against a
-lean-mass threshold; the plan says 2 a week. That's clinical, so it waits on
-her.
+Not changed then, for Hannah: the program-review prompt (coach-analysis.ts)
+said strength "target ~4-5" and flagged under 3 lifts a week against a
+lean-mass threshold. Resolved in v6.8: no flag, file removed.
 
 ## 2026-11-12 · v6.6 — Watch workouts in the app; push in the iPhone app (LIVE)
 

@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { buildCoachCore } from "@/lib/coach-context";
-import type { COACH_TOOLS, COACH_UNATTENDED_TOOLS } from "@/lib/coach-tools";
+import type { COACH_REVIEW_TOOLS, COACH_TOOLS, COACH_UNATTENDED_TOOLS } from "@/lib/coach-tools";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
 
 const client = new Anthropic();
@@ -8,7 +8,7 @@ const client = new Anthropic();
 // Each tool carries its own argument type, so the toolsets are heterogeneous
 // arrays that can't collapse to a single BetaRunnableTool<T>[]. Naming them
 // directly keeps full inference and documents what may actually be passed.
-type CoachToolset = typeof COACH_TOOLS | typeof COACH_UNATTENDED_TOOLS;
+type CoachToolset = typeof COACH_TOOLS | typeof COACH_UNATTENDED_TOOLS | typeof COACH_REVIEW_TOOLS;
 
 // One coach, one brain, every surface.
 //

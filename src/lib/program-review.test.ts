@@ -109,10 +109,10 @@ test("first two weeks: until the date, and until two full sessions are logged", 
   const inWeeks = firstWeeksLine({ today: "2026-11-12", startedOn: "2026-11-10", rotationLogged: 5, config: cfg });
   assert.equal(
     inWeeks,
-    "The plan is in its first two weeks (until November 24): set counts stay as written, so tell me what to watch for in the first sessions instead of changing the structure.",
+    "The plan is in its first two weeks (until November 24): set counts on the current exercises stay as written: no added or removed sets and no cut-backs. Swapping or adding an exercise is fine; also tell me what to watch for in the first sessions.",
   );
   const slow = firstWeeksLine({ today: "2026-11-30", startedOn: "2026-11-10", rotationLogged: 1, config: cfg });
-  assert.match(slow, /^Fewer than two full A\/B sessions are logged on this plan so far: set counts stay as written/);
+  assert.match(slow, /^Fewer than two full A\/B sessions are logged on this plan so far: set counts on the current exercises stay as written/);
   assert.equal(
     firstWeeksLine({ today: "2026-11-24", startedOn: "2026-11-10", rotationLogged: 2, config: cfg }),
     "Set counts can change now, one change at a time; I confirm each one.",
@@ -140,12 +140,19 @@ test("the prompt fits the plan it's given", () => {
 
 // ─── Guard ───────────────────────────────────────────────────────────────────
 
-test("the guard keeps only weekday and reps-left from the brief's rules", () => {
-  assert.deepEqual([...REVIEW_RULES].sort(), ["reps-left-dropped", "weekday"]);
+test("the guard keeps only the weekday rule; rep milestones in structural advice pass", () => {
+  assert.deepEqual([...REVIEW_RULES], ["weekday"]);
   const rules = (t: string) => guardReview(t).map((v) => v.rule);
   assert.deepEqual(rules("Add a third set of rows on Monday."), ["weekday"]);
-  assert.deepEqual(rules("Once you get 3+ clean reps on the row, add a set."), ["reps-left-dropped"]);
-  assert.deepEqual(rules("Once the row has 3+ reps left at the top of the range, go up."), []);
+  assert.deepEqual(rules("Add a third set of band-assisted pull-ups once you can do 5+ reps."), []);
+});
+
+test("a cached review is stale once the plan's name, focus or start date changes", async () => {
+  const { cacheMatches } = await import("./program-review.ts");
+  const inputs = { phase_id: "p", change_id: null, plan_meta: "Full-Body|Alternate|2026-11-10|2026-11-10" };
+  assert.equal(cacheMatches(inputs, "p", null, "Full-Body|Alternate|2026-11-10|2026-11-10"), true);
+  assert.equal(cacheMatches(inputs, "p", null, "Full-Body|New focus|2026-11-10|2026-11-10"), false);
+  assert.equal(cacheMatches({ phase_id: "p", change_id: null }, "p", null, "x"), false); // written before plan_meta
 });
 
 test("brief-only rules don't reject a sound review", () => {
