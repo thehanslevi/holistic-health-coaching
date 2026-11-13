@@ -3,7 +3,7 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
-## 2026-11-12 · v6.6 — Watch workouts in the app; push in the iPhone app (LIVE; push waits on the Apple key)
+## 2026-11-12 · v6.6 — Watch workouts in the app; push in the iPhone app (LIVE)
 
 Hannah: "I don't see any of my Watch workouts reflected in the app", and the
 iPhone app needs push.
@@ -67,8 +67,14 @@ workouts named (13 Yoga, 17 Run, 9 Strength, 3 Walk, 1 Swim, 1 unnamed
 "Workout") and dated; none inserted. Checked in the app: the calendar's Nov 11
 sheet lists "Yoga 1:23 PM · 20 min" and "Yoga 2:17 PM · 35 min"; history
 interleaves Watch workouts with logs, and the Sep 22 Yoga she logged shows
-once. Not yet: the phone's push registration (waits on her answer to the
-notification prompt) and a test push (waits on `APNS_KEY` / `APNS_KEY_ID`).
+once.
+
+**Push.** Hannah made the APNs key (Key ID N2N6H4KFUX, Sandbox & Production)
+and added `APNS_KEY` / `APNS_KEY_ID` to Vercel herself; redeployed
+(hrl-g2opp5uw6). The phone registered at 8:25 PM ET (`apns:development:`, 64-hex
+token, UA "Volt-iOS/1 Push"). A test push to that device: Apple accepted it
+(`sent: 1`). The old Home Screen web push row is still there; it last
+delivered Sep 27.
 
 ## 2026-11-12 · Coach prompt: no default Saturday rest (LIVE)
 
