@@ -3,6 +3,32 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-13 · v6.10 — Coach prompt: Phase 4, knee and aerobic-base leftovers removed (LIVE)
+
+Hannah, on what v6.9 left behind: "want them all gone." Prompt only; no app
+code changed.
+
+- **Removed:** the Phase 4 name and "transition out of rehabilitation"; the
+  four-lifts-a-week rotation (L1, U1, L2, U2 + G1) and "1 run progression per
+  week", with the pace example built on it; two old voice examples (L2, "all
+  four sets"); the 45-minute circuit cap and bike warm-up; the hard-running
+  gate "until a substantial aerobic base is established" (the whole sentence,
+  so the prompt no longer bars intervals, hills or tempo; her plan still keeps
+  running out while stairs feel shaky); the old progression rule (1–2 reps in
+  reserve on all sets, double progression, a lift every 3–6 weeks); the old
+  structure paragraph (hip thrust, face pulls on upper days, lunges,
+  Bulgarians, shoulder accessories); the face-pull note, "U1 or U2", "(Phase
+  4)" labels and "the fourth lift".
+- **Knee wording made neutral:** "her joints", "next-morning joint response",
+  "joint checks", "joint swelling". Ankle-only lines kept.
+- **Three pointer lines (Claude's wording):** the current phase, strength
+  sessions and spacing, and how a lift progresses all come from her active
+  plan in the coach's context.
+- **Applied at her go:** Vercel setting updated in place, deployment
+  hrl-irfzianl3; /api/coach/prompt-status reports env, fingerprint
+  82af4fedf96e, length 31,345, which matches the local file. Previous text
+  (bc640364cc0c) backed up in private/.
+
 ## 2026-11-12 · v6.9 — Coach prompt: the seven open questions removed; no aerobic target (LIVE)
 
 Hannah, on the seven open coach-prompt questions: "I want to get rid of all of
@@ -31,10 +57,8 @@ prompt edits and the code; their findings are fixed (a surviving "aerobic
 engine" sentence, a bike-commute line cut too far, stale comments, a test that
 proved nothing). In the app: Aerobic shows "0", Strength 0/2, Rest 1/1.
 
-Left as is (removals only): the prompt still names Phase 4 and its sessions
-elsewhere, mentions the knee in run and progression rules with no status line
-behind them, and gates hard running "until a substantial aerobic base is
-established".
+Left as is (removals only): the prompt still named Phase 4, the knee and the
+aerobic-base gate elsewhere. Removed in v6.10.
 
 ## 2026-11-12 · v6.8 — Program review on the current plan (LIVE)
 
