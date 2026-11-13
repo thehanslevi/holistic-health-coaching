@@ -147,9 +147,10 @@ export function cyclePractical(s: CycleState): string | null {
 
 /**
  * One-line coach-facing cycle summary, textbook follicular/luteal model. Fed to
- * the coach every day there's cycle data so the phase can inform the week's
- * emphasis — but always flagged as an estimate on an irregular cycle, with how
- * she feels overriding it for the day.
+ * the coach every day there's cycle data as context for how she may feel. It
+ * describes; it never sets the training (Hannah, 2026-11-12: the prompt's
+ * phase prescriptions were removed). Always flagged as an estimate on an
+ * irregular cycle, with how she feels overriding it.
  */
 export function cycleContextLine(s: CycleState): string | null {
   if (s.bleedingToday) {
@@ -158,9 +159,9 @@ export function cycleContextLine(s: CycleState): string | null {
   if (s.phase === "unknown" || s.cycleDay == null) return null;
   const byPhase: Record<Exclude<CyclePhase, "unknown">, string> = {
     menstrual: `Likely early in the cycle (~day ${s.cycleDay}).`,
-    follicular: `Likely follicular (~day ${s.cycleDay}). Recovery and strength tolerance are good, a window to push intensity or attempt a PR.`,
-    ovulatory: `Likely around ovulation (~day ${s.cycleDay}). Strength often peaks; good for a hard effort.`,
-    luteal: `Likely luteal (~day ${s.cycleDay}). Perceived exertion runs higher and recovery is a little slower: favor volume and technique over maxes, and skip max attempts in late luteal.`,
+    follicular: `Likely follicular (~day ${s.cycleDay}). Recovery and strength tolerance are often better.`,
+    ovulatory: `Likely around ovulation (~day ${s.cycleDay}). Strength often peaks.`,
+    luteal: `Likely luteal (~day ${s.cycleDay}). Perceived exertion runs higher and recovery is a little slower.`,
   };
   return `${byPhase[s.phase]} Phase is an estimate on an irregular cycle; how she feels overrides it for the day.`;
 }

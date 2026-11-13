@@ -345,7 +345,8 @@ export function sessionAdjustment(
     return {
       tone: "hold",
       title: "Yellow day — trim it",
-      note: "Keep the main lifts, cut one set off each, and stop about two reps short. Skip the isolation work at the end. No PRs today.",
+      // The plan's lighter day is core-only, not fewer sets (2026-11-12).
+      note: "Keep the main lifts as written. Skip the optional work at the end. No PRs today.",
     };
   if (readiness === "red")
     return {
