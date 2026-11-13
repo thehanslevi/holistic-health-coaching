@@ -10,7 +10,8 @@ import { doseHistory } from "@/lib/plan-history";
 import { STAIRS_OPTIONS } from "@/lib/program";
 import { Button, inputClass } from "@/components/ui";
 import { useApp } from "@/components/AppShell";
-import { watchKind } from "@/lib/analytics";
+import { dayLine, watchKind, weekDays } from "@/lib/analytics";
+import { returnDecision, returnState, shortDay } from "@/lib/return";
 
 // Today's lead: the next planned workout, how long it takes, and the three
 // moves — start it, do the short version, or move it. Under it, the week
@@ -49,6 +50,15 @@ export default function NextWorkout() {
       }),
     [logs, planConfig, loose, sessions, today],
   );
+  // Back after a break (7+ days with no strength from any source), and what
+  // she did yesterday: both said quietly on the card (Hannah's pick, 11-13).
+  const ret = useMemo(() => returnState({ logs, watch, today }), [logs, watch, today]);
+  const yesterday = useMemo(() => {
+    const y = addDays(today, -1);
+    const labels = Object.fromEntries(Object.entries(sessions).map(([k, s]) => [k, s.label]));
+    const d = weekDays(logs, mondayOf(y), new Date(), watch, labels).find((x) => x.date === y);
+    return d && d.items.length ? dayLine(d) : null;
+  }, [logs, watch, sessions, today]);
   const homeKey = planConfig.homeSession;
   // The short version: a dedicated short workout, or the next workout's core
   // (Tier A) lifts only.
@@ -84,11 +94,13 @@ export default function NextWorkout() {
     const full = sessions[planConfig.fullSession];
     if (!full) return null;
     const { lastDoseChange, lastLadderChange } = doseHistory(changes, activePhase?.id ?? null, planConfig.fullSession);
-    return decideNext({ logs, full, config: planConfig, since, lastDoseChange, lastLadderChange, today, next: sessions[next.sessionKey] });
-  }, [logs, sessions, planConfig, changes, activePhase?.id, since, today, next.sessionKey]);
+    const d = decideNext({ logs, full, config: planConfig, since, lastDoseChange, lastLadderChange, today, next: sessions[next.sessionKey] });
+    return returnDecision(d, ret);
+  }, [logs, sessions, planConfig, changes, activePhase?.id, since, today, next.sessionKey, ret]);
 
-  const whyLine =
-    next.why === "moved"
+  const whyLine = ret.returning && ret.lastDate
+    ? `first since ${shortDay(ret.lastDate)}`
+    : next.why === "moved"
       ? `moved${next.movedFrom ? ` from ${fmtDay(next.movedFrom, today)}` : ""}`
       : next.why === "spacing" && next.opensAt
         ? `opens ${fmtTime(next.opensAt)}, ${planConfig.schedule.minHoursBetween}h after the last`
@@ -103,12 +115,13 @@ export default function NextWorkout() {
       <div className="mt-4 border border-line-strong bg-surface p-4">
         <div className="flex items-baseline justify-between gap-2">
           <span className="label">Next workout</span>
-          {whyLine && <span className="label !text-faint">{whyLine}</span>}
+          {whyLine && <span className={`label ${ret.returning ? "!text-accent" : "!text-faint"}`}>{whyLine}</span>}
         </div>
         <div className="display-i text-[34px] text-ink leading-[0.95] mt-2">{next.label}</div>
         <div className="label !text-muted mt-2">
           {fmtDay(next.date, today).toUpperCase()} · ≈{fullMin} MIN
         </div>
+        {yesterday && <div className="text-[12px] text-faint mt-2">Yesterday: {yesterday}</div>}
 
         <Button
           size="lg"

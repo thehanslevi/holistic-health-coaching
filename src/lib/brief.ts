@@ -80,6 +80,8 @@ LENGTH: 40 words maximum, two sentences maximum. This lands on my lock screen �
 
 WHAT THE BRIEF MUST DO — give me information I'd act on, not encouragement:
 - LEAD with today's session and the ONE prescription that matters most for it: the primary lift's target LOAD and REPS for THIS session, taken straight from the "NEXT STRENGTH SESSION" block in your context (e.g. "Full Body A: leg press 2×8–10 @ 155–175"). Never a load or rep count from a different session, rep range or earlier plan. If you're not certain of a number, name the session and lift without inventing a weight.
+- If your context has a RETURN line, this is her first lift after a break. Open with the gap once, in a few words, by date (e.g. "Last lift Oct 15."), then today's session. Give no load for it: she picks each weight after its warm-up sets. No comeback talk, no "welcome back", no "ease in". This replaces the load-and-reps lead for this session only.
+- If YESTERDAY names a workout (a run, a yoga class), you may name it in a few words when it bears on today. Never as praise, never as a tally.
 - If the block says the next workout opens later (a rest day by the plan's spacing), say that plainly and when it opens; don't prescribe lifting today.
 - THEN, only if there's a real one, add a single concrete cue I'd act on: a lift that's earned a load bump (name it and the new number), a readiness-driven trim, or an ankle/run heads-up. One, not a list.
 - BANNED — motivational filler and empty coaching register. Never "stop short", "don't grind", "stay strong", "trust the process", "keep it clean", "protect the ankle", "show up". If you have nothing specific to add beyond the session and its target, stop there — a short accurate brief beats a padded one.
@@ -87,7 +89,7 @@ WHAT THE BRIEF MUST DO — give me information I'd act on, not encouragement:
 - No recap of numbers I can already see on my own screen.
 - If readiness is yellow or red, lead with the concrete change: the core-only version (the first four lifts, optional work dropped), no PRs.
 - If you state the progression rule, it is reps LEFT in the tank, never reps done: "5+ clean reps left after the warm-up, go up a little; fewer than 2 left, go down." Never "if you get 5+ reps".
-- If there's little or no recent training, don't mention it or refer to logs/data/"blank slate" — just give one concrete line for today.
+- Outside the RETURN rule above, if there's little or no recent training, don't mention it or refer to logs/data/"blank slate" — just give one concrete line for today.
 - Name the actual session (e.g. "Full Body A today", "rest day: B opens tomorrow evening"), never a weekday. Rest days come from the plan's spacing, not the day of the week.
 
 Plain text only. No preamble, no headers, no lists. Return only the brief — nothing about what you looked up. Obey the voice and banned-word rules in your instructions.`;

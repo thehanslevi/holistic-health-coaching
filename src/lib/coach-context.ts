@@ -11,8 +11,9 @@ import {
   type SessionKey,
   type Tier,
 } from "@/lib/program";
-import { activeDaysInWindow, storedActivity, watchKind, watchLabel, watchNotLogged } from "@/lib/analytics";
-import { isStrengthLog, nextWorkout, type ScheduleMove } from "@/lib/schedule";
+import { activeDaysInWindow, dayLine, storedActivity, watchKind, watchLabel, watchNotLogged, weekDays } from "@/lib/analytics";
+import { returnDecision, returnState, shortDay } from "@/lib/return";
+import { addDays, isStrengthLog, mondayOf as mondayOfDate, nextWorkout, type ScheduleMove } from "@/lib/schedule";
 import { restartStatus, restartStatusText } from "@/lib/restart";
 import { planConfigOf } from "@/lib/plan";
 import { decideNext } from "@/lib/decision";
@@ -121,7 +122,7 @@ export async function buildCoachCore(): Promise<string> {
   const monday = mondayOf();
   const today = todayISO();
 
-  const [weekRes, checkinRes, healthRes, hrvRes, recoveryRes, cycleRes, profileRes, decisions, lastRunRes, recentRes, ovrRes, phaseRes, progRes, changesRes, watchRes, movesRes] =
+  const [weekRes, checkinRes, healthRes, hrvRes, recoveryRes, cycleRes, profileRes, decisions, lastRunRes, recentRes, ovrRes, phaseRes, progRes, changesRes, watchRes, movesRes, liftWatchRes] =
     await Promise.all([
       db.from("hrl_logs").select("logged_at, kind, session_key").gte("logged_at", monday),
       db.from("hrl_checkins").select("*").order("date", { ascending: false }).limit(1),
@@ -175,6 +176,13 @@ export async function buildCoachCore(): Promise<string> {
         .order("started_at", { ascending: false }),
       // "Move it" notes, so the next workout matches the one Today shows.
       db.from("hrl_schedule_moves").select("*"),
+      // Every Watch workout in the last year, linked or not, for the date of
+      // the last strength session from any source (the return line).
+      db
+        .from("hrl_workouts")
+        .select("type, started_at, local_date, activity:raw->>activity")
+        .neq("status", "dismissed")
+        .gte("started_at", `${daysAgoISO(365)}T00:00:00Z`),
     ]);
 
   const week = (weekRes.data ?? []) as { logged_at: string; kind: string; session_key: string | null }[];
@@ -415,6 +423,34 @@ export async function buildCoachCore(): Promise<string> {
   });
   const nextKey: SessionKey = next.sessionKey;
   const nextSession = resolved[nextKey];
+
+  // Back after a break, and what she did yesterday (Today shows both).
+  const ret = returnState({
+    logs: [...allSessions, ...((recentRes.data ?? []) as unknown as LogRow[])],
+    watch: ((liftWatchRes.data ?? []) as { type: string; started_at: string; local_date: string | null; activity: string | null }[]).map((w) => ({
+      date: w.local_date ?? todayISO(new Date(w.started_at)),
+      type: w.type,
+      activity: w.activity,
+    })),
+    today,
+  });
+  const yIso = addDays(today, -1);
+  const yDay = weekDays(
+    (recentRes.data ?? []) as unknown as LogRow[],
+    mondayOfDate(yIso),
+    new Date(`${today}T12:00:00`),
+    watch.map((w, i) => ({ key: `w${i}`, date: w.date, type: w.type, activity: w.activity, minutes: w.min || undefined })),
+    Object.fromEntries(Object.entries(resolved).map(([k, s]) => [k, s.label])),
+  ).find((d) => d.date === yIso);
+  lines.push(
+    "",
+    `YESTERDAY (${yIso}): ${yDay && yDay.items.length ? dayLine(yDay) : "nothing recorded"}.`,
+  );
+  if (ret.returning && ret.lastDate) {
+    lines.push(
+      `RETURN: her last strength session from any source (Volt or Watch) was ${ret.lastDate} (${shortDay(ret.lastDate)}), ${ret.days} days ago. The next session is her first lift back. Weights are picked from the warm-up sets, and no step up is offered for this session (the app holds any increase).`,
+    );
+  }
   if (nextSession) {
     const list = nextSession.exercises
       .map((e) => `- ${e.name}: ${e.sets}×${e.reps} @ ${e.target} [${tierWord(e.tier)}]`)
@@ -462,7 +498,7 @@ export async function buildCoachCore(): Promise<string> {
   if (full) {
     const since = phaseRow?.activated_on ?? phaseRow?.started_on ?? null;
     const progLogs = (progRes.data ?? []) as unknown as LogRow[];
-    const d = decideNext({ logs: progLogs, full, config: planConfig, since, lastDoseChange, lastLadderChange, today: todayISO(), next: resolved[nextKey] });
+    const d = returnDecision(decideNext({ logs: progLogs, full, config: planConfig, since, lastDoseChange, lastLadderChange, today: todayISO(), next: resolved[nextKey] }), ret);
     if (planConfig.progression.mode === "ladder") {
       const st = restartStatus(progLogs, full, { since, lastDoseChange, config: planConfig });
       lines.push("", `PHASE MODEL: ${PHASE_MODEL_SUMMARY}`, restartStatusText(st));
