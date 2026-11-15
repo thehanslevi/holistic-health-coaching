@@ -3,6 +3,23 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-15 · v6.14 — Voice rewrite: ankle examples replaced (LIVE)
+
+Hannah: "Yes, change them", then "Deploy it".
+
+- **Changed in the voice rewrite guide (src/lib/voice.ts),** which rewrites
+  every coach message and the brief. Two style examples used the right ankle;
+  both now use neutral ones (Claude's wording):
+  - Plain-language list: "your ankle was sore" became "your legs were sore".
+  - "Name the real thing": "Your right ankle was sore both mornings after
+    last week's run." became "Leg press goes to 185 next session." The rule
+    now ends "the weight, the session" instead of "the weight, the day",
+    since the brief can't use weekday names.
+- **Not changed:** the Run screen's ankle line (src/components/train/RunHub.tsx)
+  is clinical copy and waits on Hannah.
+- **Checked:** 143 tests pass; commit 2a4f3c9, deployment hrl-bupe0veft.
+  Coach prompt unchanged (f2af4e2a19e9).
+
 ## 2026-11-13 · v6.13 — Brief prompt: knee and ankle leftovers removed (LIVE)
 
 Hannah: "Remove them", then "deploy it".
