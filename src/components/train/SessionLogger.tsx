@@ -46,6 +46,8 @@ import { useApp } from "@/components/AppShell";
 import { primeVoices, speak, speechSupported, stopSpeaking } from "@/lib/speech";
 import { useVoiceRecorder } from "@/lib/useVoiceRecorder";
 import { clearSessionDraft, readSessionDraft, writeSessionDraft } from "@/lib/session-draft";
+import { newSaveId, saveLog } from "@/lib/save-log";
+import { parseSetSpeech } from "@/lib/set-speech";
 
 const REST_SECONDS = 90;
 
@@ -58,30 +60,6 @@ const RPE_OPTIONS = [
   { value: 9, label: "very hard" },
   { value: 10, label: "max / failed" },
 ] as const;
-
-// Parse a spoken set like "70 for 8", "8 reps at 70 pounds", "12 reps" into
-// weight/reps. Keyword anchors win; otherwise the larger number is the weight.
-function parseSetSpeech(text: string): { reps?: string; weight?: string } {
-  const lower = text.toLowerCase();
-  let reps: string | undefined;
-  let weight: string | undefined;
-  const repM = lower.match(/(\d+(?:\.\d+)?)\s*reps?\b/);
-  if (repM) reps = repM[1];
-  const wM = lower.match(/(\d+(?:\.\d+)?)\s*(?:pounds?|lbs?)\b/);
-  if (wM) weight = wM[1];
-  if (!reps || !weight) {
-    const nums = lower.match(/\d+(?:\.\d+)?/g);
-    if (nums && nums.length >= 2) {
-      const a = Number(nums[0]);
-      const b = Number(nums[1]);
-      weight = weight ?? String(Math.max(a, b));
-      reps = reps ?? String(Math.min(a, b));
-    } else if (nums && nums.length === 1) {
-      reps = reps ?? nums[0];
-    }
-  }
-  return { reps, weight };
-}
 
 type Stage =
   | { name: "intro" }
@@ -531,6 +509,8 @@ export default function SessionLogger({
   const [showPt, setShowPt] = useState(false);
   const [showNote, setShowNote] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** The first try got no answer and a second is under way. */
+  const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Recovery inputs relocated here from the old Today card — captured at their
@@ -822,16 +802,15 @@ export default function SessionLogger({
       sessionLabel: session.label,
       exercises: records,
     };
+    // One id per workout, kept in the draft, so a repeated save (the retry
+    // below, a second tap, or a tap after the app reloads) can't log it twice.
+    const clientId = log.clientId ?? newSaveId();
+    if (!log.clientId) setLog((l) => ({ ...l, clientId }));
     try {
-      const row = await api<LogRow>("/api/logs", {
-        method: "POST",
-        body: JSON.stringify({
-          logged_at: payload.date,
-          kind: "session",
-          session_key: sessionKey,
-          data: payload,
-        }),
-      });
+      const row = await saveLog(
+        { logged_at: payload.date, kind: "session", session_key: sessionKey, data: { ...payload, clientId } },
+        { onRetry: () => setRetrying(true) },
+      );
       addLog(row);
       // Relocated recovery inputs → hrl_recovery for the session date, keeping the
       // coach's recovery line fed. Best-effort; a failure never blocks the log.
@@ -851,6 +830,7 @@ export default function SessionLogger({
       setError(e instanceof Error ? e.message : "Save failed");
     } finally {
       setSaving(false);
+      setRetrying(false);
     }
   };
 
@@ -1888,7 +1868,7 @@ export default function SessionLogger({
 
         {error && <div className="text-xs text-stop mt-3">{error}</div>}
         <Button size="lg" className="mt-5" onClick={handleSave} disabled={saving}>
-          {saving ? "Saving…" : "Save session →"}
+          {retrying ? "Trying again…" : saving ? "Saving…" : "Save session →"}
         </Button>
       </div>
     );

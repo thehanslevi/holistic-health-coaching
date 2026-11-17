@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { api } from "@/lib/client";
+import { newSaveId, saveLog } from "@/lib/save-log";
 import { formatLogAsText } from "@/lib/format";
 import { FUEL_OPTIONS, XTRAIN_MODALITIES, todayISO } from "@/lib/program";
 import type { FuelStatus, LogRow, XtrainLogData } from "@/lib/types";
@@ -32,14 +32,13 @@ export default function XtrainLogger({
   const set = <K extends keyof XtrainLogData>(k: K, v: XtrainLogData[K]) =>
     setData((d) => ({ ...d, [k]: v }));
 
+  // One id for this entry, so a repeated save can't log it twice.
+  const [saveId] = useState(newSaveId);
   const handleSave = async () => {
     setSaving(true);
     setError(null);
     try {
-      const row = await api<LogRow>("/api/logs", {
-        method: "POST",
-        body: JSON.stringify({ logged_at: data.date, kind: "xtrain", data }),
-      });
+      const row = await saveLog({ logged_at: data.date, kind: "xtrain", data: { ...data, clientId: saveId } });
       addLog(row);
       setSavedRow(row);
     } catch (e) {

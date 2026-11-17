@@ -72,6 +72,9 @@ export type PreFuel = { status: FuelStatus | null; timing?: FuelTiming | null };
 
 export type SessionLogData = {
   date: string;
+  /** Set by the phone at save so a repeated save returns the same row
+   *  instead of a second log (src/lib/save-log.ts). */
+  clientId?: string;
   sessionKey: string;
   /**
    * Knee pain 0–10 at the start/end. null = not answered. CAUTION on old logs:
@@ -136,6 +139,9 @@ export type SessionLogData = {
 export type RunLogData = {
   type: "run";
   date: string;
+  /** Set by the phone at save so a repeated save returns the same row
+   *  instead of a second log (src/lib/save-log.ts). */
+  clientId?: string;
   run_date: string;
   run_dist: string;
   run_time: string;
@@ -167,6 +173,9 @@ export type RunLogData = {
 export type XtrainLogData = {
   type: "xtrain";
   date: string;
+  /** Set by the phone at save so a repeated save returns the same row
+   *  instead of a second log (src/lib/save-log.ts). */
+  clientId?: string;
   modality: string;
   duration: string;
   intensity: string;

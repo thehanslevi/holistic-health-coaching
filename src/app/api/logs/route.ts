@@ -41,6 +41,21 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
+    // The phone repeats a save that got no answer (src/lib/save-log.ts). If the
+    // first try did land, hand back that row instead of logging the workout
+    // twice. Two tries arriving in the same instant could still both insert;
+    // the phone only sends the second after the first has been given up on.
+    const clientId = typeof data.clientId === "string" && data.clientId ? data.clientId : null;
+    if (clientId) {
+      const { data: existing, error: findError } = await supabase()
+        .from("hrl_logs")
+        .select("*")
+        .eq("data->>clientId", clientId)
+        .order("created_at", { ascending: true })
+        .limit(1);
+      if (findError) throw new Error(findError.message);
+      if (existing?.length) return NextResponse.json(existing[0], { status: 200 });
+    }
     const { data: row, error } = await supabase()
       .from("hrl_logs")
       .insert({ logged_at, kind, session_key: session_key ?? null, data })

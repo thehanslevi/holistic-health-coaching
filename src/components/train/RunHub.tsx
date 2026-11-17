@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { api } from "@/lib/client";
+import { newSaveId, saveLog } from "@/lib/save-log";
 import { formatLogAsText } from "@/lib/format";
 import {
   FUEL_OPTIONS,
@@ -125,15 +125,14 @@ export default function RunHub({
   const [error, setError] = useState<string | null>(null);
   const [savedRow, setSavedRow] = useState<LogRow | null>(null);
 
+  // One id for this run, so a repeated save can't log it twice.
+  const [saveId] = useState(newSaveId);
   const handleSave = async () => {
     setSaving(true);
     setError(null);
     try {
-      const data = { ...fields, date: fields.run_date };
-      const row = await api<LogRow>("/api/logs", {
-        method: "POST",
-        body: JSON.stringify({ logged_at: fields.run_date, kind: "run", data }),
-      });
+      const data = { ...fields, date: fields.run_date, clientId: saveId };
+      const row = await saveLog({ logged_at: fields.run_date, kind: "run", data });
       addLog(row);
       setSavedRow(row);
     } catch (e) {
