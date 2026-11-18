@@ -112,3 +112,56 @@ export async function afterLogSaved(row: LogRow): Promise<RewriteOutcome | null>
     return null;
   }
 }
+
+/**
+ * Sunday: write next week's days from the block and how this week went. Not a
+ * change to anything, so no red pen. Skipped when next week already has days,
+ * or when it falls past the block (a new block needs the long run, which
+ * doesn't fit in the app's five minutes).
+ */
+export async function writeNextWeek(budgetMs = REWRITE_BUDGET_MS): Promise<RewriteOutcome> {
+  const block = await activeBlock();
+  if (!block) return { status: "skipped", why: "No coached plan yet." };
+  const today = todayISO();
+  const from = addDaysISO(mondayOfISO(today), 7);
+  const to = addDaysISO(from, 6);
+  const lastDay = addDaysISO(block.startsOn, block.weeks * 7 - 1);
+  if (from > lastDay) return { status: "skipped", why: `The block ends ${lastDay}; the next block is written outside the app for now.` };
+  const next = await readPlan(from, to);
+  if (next.sessions.length) return { status: "skipped", why: "Next week already has its days." };
+  const thisWeek = await readPlan(mondayOfISO(today), addDaysISO(mondayOfISO(today), 6));
+
+  const id = await beginRewrite({ trigger: "weekly", ref: null, from, to });
+  if (!id) return { status: "skipped", why: "Another rewrite is running." };
+  const started = Date.now();
+  const seconds = () => Math.round((Date.now() - started) / 1000);
+  try {
+    const work = rewriteDays({
+      from,
+      to,
+      holds: SHEET_HOLDS,
+      block,
+      planned: [],
+      week: thisWeek.sessions,
+      what: `This week is ending. Write next week's days, week ${Math.floor((Date.parse(from) - Date.parse(block.startsOn)) / (7 * 86_400_000)) + 1} of the block, from the block and how this week went (below).`,
+    });
+    const timer = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), budgetMs));
+    const result = await Promise.race([work, timer]);
+    if (result === "timeout") {
+      const error = `Ran out of time after ${Math.round(budgetMs / 1000)} seconds; next week isn't written yet.`;
+      await failRewrite(id, error, seconds());
+      return { status: "failed", rewriteId: id, error, seconds: seconds() };
+    }
+    if (!result.accepted) {
+      const error = `The check sent back every version${result.problems.length ? `: ${result.problems.map((p) => p.message).join(" ")}` : "."}`;
+      await failRewrite(id, error, seconds());
+      return { status: "failed", rewriteId: id, error, seconds: seconds() };
+    }
+    const changes = await applyRewrite(id, result.accepted, { seconds: seconds(), model: result.run.model });
+    return { status: "applied", rewriteId: id, changes: changes.length, seconds: seconds() };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    await failRewrite(id, error, seconds());
+    return { status: "failed", rewriteId: id, error, seconds: seconds() };
+  }
+}

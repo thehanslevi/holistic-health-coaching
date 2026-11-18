@@ -285,7 +285,8 @@ export async function rewriteDays(input: {
   const { ctx, extra } = await load({ from: input.from, to: input.to, holds: input.holds });
   ctx.block = input.block;
   ctx.blockStart = input.block.startsOn;
-  ctx.previous = input.planned;
+  // Reasons are owed only where something was planned; a fresh week has none.
+  ctx.previous = input.planned.length ? input.planned : undefined;
   let accepted: WeekDraft | null = null;
   let last: WeekDraft | null = null;
   let problems: Problem[] = [];

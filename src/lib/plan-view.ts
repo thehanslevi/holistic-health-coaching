@@ -84,12 +84,12 @@ export type SheetDay = { date: string; sessions: PlanSession[]; marks: RedPen[] 
 const bySlot = (a: PlanSession, b: PlanSession) => a.date.localeCompare(b.date) || a.slot - b.slot;
 
 /** Every change still standing, newest rewrite first. The first week's write
- *  isn't a change: it is the plan. */
+ *  and each new week's aren't changes: they are the plan. */
 export function redPen(state: PlanState): RedPen[] {
   const live = new Map(state.sessions.map((s) => [s.id, s]));
   const old = new Map(state.replaced.map((s) => [s.id, s]));
   const out: RedPen[] = [];
-  const rewrites = [...state.rewrites].filter((r) => r.status === "applied" && r.trigger !== "first").sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const rewrites = [...state.rewrites].filter((r) => r.status === "applied" && r.trigger !== "first" && r.trigger !== "weekly").sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   for (const r of rewrites) {
     r.changes.forEach((c, index) => {
       if (c.undone) return;

@@ -5,6 +5,10 @@
       "schedule": "40 11 * * *"
     },
     {
+      "path": "/api/plan/weekly",
+      "schedule": "0 23 * * 0"
+    },
+    {
       "path": "/api/push/send",
       "schedule": "0 12 * * *"
     },
