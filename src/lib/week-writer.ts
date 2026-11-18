@@ -92,6 +92,8 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
         lastDate: e.lastDate,
         lastAssistLb: e.lastAssistLb,
         planSets: e.plan?.sets ?? null,
+        planReps: e.plan?.reps ?? null,
+        lastReps: e.lastReps,
         lastRir: e.lastRir,
       },
     ]),

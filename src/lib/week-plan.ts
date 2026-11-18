@@ -112,6 +112,10 @@ export type LiftFacts = {
   lastAssistLb?: number | null;
   /** Working sets the current plan gives it. */
   planSets?: number | null;
+  /** The current plan's rep prescription ("6–8 reps"). */
+  planReps?: string | null;
+  /** Reps on her last session's heaviest set. */
+  lastReps?: number | null;
 };
 
 export type CheckContext = {
@@ -215,7 +219,14 @@ export function loadCeiling(facts: LiftFacts, stairsOk: boolean): { lb: number; 
   if (facts.loadType && facts.loadType !== "external") return null;
   const planHigh = targetHighLb(facts.planTarget);
   const step = stepOf(facts);
-  // Her plan: fewer than 2 clean reps left → reduce.
+  // Her plan: fewer than 2 clean reps left → reduce. Not when she ran the set
+  // well past the prescribed reps: 65 × 12 against 6–8 reps (Nov 16) says
+  // nothing about 65 being too heavy for 6–8.
+  const repTop = facts.planReps ? Number((facts.planReps.match(/(\d+)\s*(?:[–-]\s*(\d+))?/) ?? [])[2] ?? (facts.planReps.match(/(\d+)/) ?? [])[1]) : NaN;
+  const pastRange = facts.lastReps != null && Number.isFinite(repTop) && facts.lastReps > repTop;
+  if (facts.lastRir != null && facts.lastRir < 2 && pastRange && facts.lastWeightLb != null) {
+    return { lb: facts.lastWeightLb, because: `her last session went to ${facts.lastReps} reps at ${facts.lastWeightLb} lb against ${facts.planReps}; hold that load inside the range` };
+  }
   if (facts.lastRir != null && facts.lastRir < 2) {
     const left = facts.lastRir < 0 ? "form broke" : `${facts.lastRir} clean rep${facts.lastRir === 1 ? "" : "s"} left`;
     if (facts.lastWeightLb != null) {
@@ -245,7 +256,8 @@ const VOICE: { re: RegExp; say: string }[] = [
   { re: /\bhonest(ly)?\b|\bactual(ly)?\b/i, say: "Leave out \"honest\" and \"actually\"." },
   { re: /medication|wegovy|ozempic|glp-?1/i, say: "Don't remind her what lifting does on the medication; she knows." },
   { re: /flying blind|the groove|crushing it|let'?s go|you'?ve got this|\blives\b|\bground\b|\bgrind(er|ing)?\b|\bown it\b/i, say: "No slang, metaphors or cheering." },
-  { re: /\btrial (load|range|weight)\b/i, say: "\"Trial load\" is plan jargon; say what to do." },
+  { re: /\btrial (load|range|weight)\b|\bgated\b|\bclean read\b/i, say: "Plan jargon (\"trial load\", \"gated\", \"clean read\"); say what to do." },
+  { re: /\b(first time logged|never logged|on record|no (?:knee )?score|in (?:your|the) log|logs? show)\b/i, say: "Coach her; don't narrate the app's records." },
   { re: /\s—\s.*\b(not|isn't|but)\b|\bisn'?t\b[^.]*\s—\s/i, say: "No em-dash contrast lines." },
 ];
 
@@ -427,6 +439,7 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
   const lastDose = new Map<string, string>();
   const newLifts = new Set<string>();
   const block = ctx.block ?? null;
+  let prevRun: number | null = null;
   /** lift key → the load it's at and how many sessions at it */
   const level = new Map<string, { lb: number | null; assist: number | null; count: number }>();
   const aerobic = new Set(ctx.aerobicActivities.map((n) => n.toLowerCase()));
@@ -460,6 +473,16 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
       add("volume", `${where}: ${day.minutes ?? 0} minutes. She's an athlete; an easy aerobic day is a real session, ${EASY_SESSION_MIN} minutes or more.`);
     }
     if (day.discipline === "run" && !day.minutes) add("minutes", `${where}: give the run in minutes (time on feet).`);
+    if (day.discipline === "run" && /\bstairs?\b/i.test(day.detail ?? "")) {
+      add("runcheck", `${where}: a run is checked by the 0–10 next-morning knee and ankle scores in the run log, not the stairs answer (that's for strength days).`);
+    }
+    if (day.discipline === "run" && day.minutes) {
+      const runMax = Math.max(...((day.detail ?? "").match(/\d+(?=\s*(?:[–-]\s*\d+\s*)?min)/g) ?? []).map(Number), 0) || day.minutes;
+      if (prevRun != null && runMax > prevRun && !/\bonly if\b|\bif\b[^.]*\b(knee|ankle)\b|\bunless\b/i.test(day.detail ?? "")) {
+        add("rungate", `${where}: the run gets longer (${runMax} min after ${prevRun}). Say on this day what decides it: the last run's next-morning knee and ankle scores, and what to do if they're not clean.`);
+      }
+      prevRun = Math.max(prevRun ?? 0, runMax);
+    }
 
     for (const c of day.care ?? []) {
       if (!care.has(c.name?.trim().toLowerCase() ?? "")) add("care", `${where}: "${c.name}" isn't on her care shelf. Use a listed routine or item.`);
@@ -860,7 +883,9 @@ export function weekPrompt(input: {
     "- Mark the sessions the week is built around as key. The others support them.",
     "- Each entry says in one line why it sits on that day. Count the days before you write it: it has to be true of the calendar.",
     "- A strength session lists its lifts in the order she should do them, with sets, reps and a target. Each main lift appears at or below its block target for that week. Mark the lifts that stay when she is short on time as core.",
-    "- A core lift gets a stand-in for when the equipment is taken: the same job on a different implement or machine (a hip thrust's stand-in is another hip-extension lift), never the same movement. The stand-in for an assisted pull-up is the lat pulldown; say to use the seated row instead if reaching overhead hurts.",
+    "- A run that is longer than the last one says, on that day, what decides it: the last run's next-morning knee and ankle scores (0–10, in the run log) and what to do if they aren't clean. The stairs answer belongs to strength days.",
+    "- Cite her record exactly: dates, loads and reps as logged. A set that went past the prescribed reps is not a load that was too heavy.",
+    "- A core lift gets a stand-in for when the equipment is taken: the same job on a different implement or machine, matched in effort and no harder than the lift it replaces (a hip thrust's stand-in is another hip-extension lift), never the same movement. The stand-in for an assisted pull-up is the lat pulldown; say to use the seated row instead if reaching overhead hurts.",
     "- A lift gets a one-line reason the first time it appears and whenever its dose changes, from her record: why this lift, why here, or why this load. Leave it off when there is nothing new to say. A reason that only names the muscle teaches her nothing.",
     "- Care (ankle work, knee PT, run prep and cool-down) goes on the day where it does a job, by name from her care shelf. Don't list a drill as a lift when the care routine that day already has it.",
     "- Nothing about food, protein, fuelling or hydration.",

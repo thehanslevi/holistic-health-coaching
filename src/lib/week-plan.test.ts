@@ -82,7 +82,7 @@ const rules = (d: WeekDraft, c: CheckContext = ctx) => checkWeek(d, c).map((p) =
 
 const block = (over: Partial<BlockDraft> = {}): BlockDraft => ({
   name: "Working weights",
-  aim: "A working weight on record for every main lift, and the row at 95.",
+  aim: "A working weight for every main lift, and the row at 95.",
   startsOn: "2026-11-16",
   weeks: 4,
   lifts: [
@@ -435,4 +435,29 @@ test("one rest day a week", () => {
   const week = [rest("2026-11-23"), bike("2026-11-24"), rest("2026-11-25"), bike("2026-11-26"), rest("2026-11-27"), bike("2026-11-28"), bike("2026-11-29")];
   const problems = checkWeek(draft(week), withBlock);
   assert.ok(problems.some((p) => p.rule === "rest" && /3 rest days/.test(p.message)));
+});
+
+// ─── After the fourth review ──────────────────────────────────────────────────
+
+test("a set run past the prescribed reps doesn't cut the load", () => {
+  const bench = { name: "Barbell Bench Press", region: "upper" as const, increment: 5, planTarget: "65–70 lb total", planReps: "6–8 reps", lastWeightLb: 65, lastReps: 12, lastRir: -1 };
+  assert.equal(loadCeiling(bench, true)?.lb, 65);
+  assert.match(loadCeiling(bench, true)!.because, /went to 12 reps at 65 lb against 6–8 reps/);
+  assert.equal(loadCeiling({ ...bench, lastReps: 7 }, true)?.lb, 60, "form broke inside the range: reduce");
+});
+
+test("a longer run says what decides it, by the run's own knee and ankle scores", () => {
+  const run = (date: string, minutes: number, detail: string): PlannedDay => ({ date, discipline: "run", title: "Easy run", key: true, minutes, purpose: "Building time on feet.", detail });
+  const days = [strength("2026-11-18"), run("2026-11-19", 20, "20 min at RPE 3."), bike("2026-11-20"), run("2026-11-21", 25, "25 min at RPE 3."), rest("2026-11-22")];
+  const problems = checkWeek(draft(days), ctx);
+  assert.deepEqual(problems.map((p) => p.rule), ["rungate"]);
+  days[3] = run("2026-11-21", 25, "25 min at RPE 3, only if Thursday's next-morning knee and ankle were 2/10 or less; otherwise 20.");
+  assert.deepEqual(rules(draft(days)), []);
+  days[1] = run("2026-11-19", 20, "20 min at RPE 3. Log the knee on stairs tomorrow.");
+  assert.deepEqual(rules(draft(days)), ["runcheck"]);
+});
+
+test("the coach coaches her instead of narrating the app's records", () => {
+  assert.deepEqual(rules(draft(first([lift({ why: "First time logged; keep it light." })]))), ["voice"]);
+  assert.deepEqual(rules(draft(first([lift({ why: "Gated by the stairs answer." })]))), ["voice"]);
 });

@@ -36,6 +36,8 @@ export type LibraryEntry = {
   lastSet: string | null;
   lastWeightLb: number | null;
   bestWeightLb: number | null;
+  /** Reps on the heaviest working set of her most recent session. */
+  lastReps: number | null;
   /** Her most recent reps-left answer for this lift (5 = "5+", -1 = form broke). */
   lastRir: number | null;
   lastRirDate: string | null;
@@ -85,6 +87,7 @@ export function buildLibrary(input: {
           lastSet: null,
           lastWeightLb: null,
           bestWeightLb: null,
+          lastReps: null,
           lastRir: null,
           lastRirDate: null,
           assistRange: null,
@@ -138,6 +141,7 @@ export function buildLibrary(input: {
           lastSet: null,
           lastWeightLb: null,
           bestWeightLb: null,
+          lastReps: null,
           lastRir: null,
           lastRirDate: null,
           assistRange: null,
@@ -160,6 +164,8 @@ export function buildLibrary(input: {
       }
       entry.lastSet = setWords(top.entry) || null;
       entry.lastWeightLb = topLb > 0 ? topLb : null;
+      const reps = Number(top.entry.reps);
+      entry.lastReps = Number.isFinite(reps) && reps > 0 ? reps : null;
       if (topLb > 0 && topLb > (entry.bestWeightLb ?? 0)) entry.bestWeightLb = topLb;
     }
   }
