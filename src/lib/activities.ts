@@ -27,8 +27,23 @@ export type Activity = {
 
 /** What she does besides lifting and running, in her words (2026-11-18):
  *  "yoga, dance, rowing, climbing, hiking, walking, swimming, tabata,
- *  Crossfit, just to name a few". Matched to the shelf names below. */
-export const HER_ACTIVITIES = ["Yoga", "Dance", "Rowing machine", "Climbing", "Hike", "Walk", "Swim", "Tabata", "CrossFit"];
+ *  Crossfit, just to name a few", then "cycling needs to be on the list too".
+ *  Matched to the shelf names below. */
+export const HER_ACTIVITIES = [
+  "Yoga",
+  "Dance",
+  "Rowing machine",
+  "Climbing",
+  "Hike",
+  "Walk",
+  "Swim",
+  "Tabata",
+  "CrossFit",
+  "Zone 2 bike",
+  "Bike commute",
+  "Bike (other)",
+  "Spin class",
+];
 
 const a = (name: string, group: Activity["group"], legs: Activity["legs"], impact = false): Activity => ({ name, group, legs, impact });
 

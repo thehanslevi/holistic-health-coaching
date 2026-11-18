@@ -73,7 +73,7 @@ const strength = (date: string, lifts: PlannedLift[] = [lift()]): PlannedDay => 
   purpose: "Two days after A.",
   lifts,
 });
-const bike = (date: string): PlannedDay => ({ date, discipline: "activity", activity: "Walk", title: "Brisk walk", key: false, minutes: 40, purpose: "Aerobic work off the legs' hardest days.", detail: "40 min, HR under 140." });
+const bike = (date: string): PlannedDay => ({ date, discipline: "activity", activity: "Walk", title: "Brisk walk", key: false, minutes: 45, purpose: "Aerobic work off the legs' hardest days.", detail: "45 min at RPE 3." });
 const NOTE = "This block finds your working weights. The pull-up comes in for the pulldown. Watch the stairs the morning after each leg day.";
 const draft = (days: PlannedDay[], over: Partial<WeekDraft> = {}): WeekDraft => ({ days, changes: [], note: NOTE, ...over });
 const good = () => [strength("2026-11-18"), rest("2026-11-19"), bike("2026-11-20"), strength("2026-11-21", [lift({ why: undefined })]), rest("2026-11-22")];
@@ -91,7 +91,7 @@ const block = (over: Partial<BlockDraft> = {}): BlockDraft => ({
     { exerciseId: "u1_pullup", name: "Assisted Pull-Up", workout: "B", role: "The pull-up itself.", byWeek: ["50 lb assist", "50 lb assist", "44 lb assist", "44 lb assist"] },
   ],
   running: ["One run, 25 min at RPE 3.", "Two runs, 25 min each at RPE 3.", "Two runs, 25 and 30 min at RPE 3.", "Two runs, 30 min each at RPE 3."],
-  aerobic: ["Zone 2 bike, 40 min, HR under 140.", "Zone 2 bike, 45 min, HR under 140.", "Zone 2 bike, 50 min, HR under 140.", "Swim, 40 min, RPE 3."],
+  aerobic: ["Zone 2 bike, 45 min, RPE 3.", "Zone 2 bike, 50 min, RPE 3.", "Zone 2 bike, 60 min, RPE 3.", "Swim, 45 min, RPE 3."],
   changes: [],
   ...over,
 });
@@ -220,7 +220,7 @@ test("the days are held to the block: no load above the week's target, no main l
   const row = (target: string) => lift({ exerciseId: "u1_row", name: "Seated Machine Row", reps: "10–12", target, why: "Row moves this week." });
   const pull = lift({ exerciseId: "u1_pullup", name: "Assisted Pull-Up", reps: "4–6", target: "50 lb assist", why: "The pull-up itself." });
   const week = (lifts: PlannedLift[]) => [
-    rest("2026-11-23"), bike("2026-11-24"), strength("2026-11-25", lifts), rest("2026-11-26"), rest("2026-11-27"), rest("2026-11-28"), rest("2026-11-29"),
+    bike("2026-11-23"), bike("2026-11-24"), strength("2026-11-25", lifts), bike("2026-11-26"), bike("2026-11-27"), bike("2026-11-28"), rest("2026-11-29"),
   ];
   assert.deepEqual(rules(draft(week([lift(), row("75–85 lb"), pull])), withBlock), []);
   const over = checkWeek(draft(week([lift(), row("80–90 lb"), pull])), withBlock);
@@ -346,7 +346,8 @@ test("runs and aerobic days say how hard; runs are given in minutes", () => {
   const run = (detail: string, minutes: number | null = 25): PlannedDay => ({ date: "2026-11-19", discipline: "run", title: "Easy run", key: true, minutes, purpose: "First run back.", detail });
   const days = (d: PlannedDay) => [good()[0], d, ...good().slice(2)];
   assert.deepEqual(rules(draft(days(run("25 min easy, conversational.")))), ["effort"]);
-  assert.deepEqual(rules(draft(days(run("25 min, HR under 150.")))), []);
+  assert.deepEqual(rules(draft(days(run("25 min, HR under 150.")))), ["effort", "hr"]);
+  assert.deepEqual(rules(draft(days(run("25 min at RPE 3; your steady runs average HR 152.")))), []);
   assert.deepEqual(rules(draft(days(run("25 min at 3/10.")))), []);
   assert.deepEqual(rules(draft(days(run("25 min at 3/10.", null)))), ["minutes"]);
   const noCap = good();
@@ -409,4 +410,29 @@ test("grinding, owning it and plan jargon are sent back", () => {
   assert.deepEqual(rules(draft(first([lift({ why: "You ground 65 to 12." })]))), ["voice"]);
   assert.deepEqual(rules(draft(first([lift({ why: "Own it clean before 65." })]))), ["voice"]);
   assert.deepEqual(rules(draft(first([lift({ why: "Start the trial load light." })]))), ["voice"]);
+});
+
+// ─── After her Nov 18 notes: no made-up heart rates, athlete-sized easy days ──
+
+test("no heart-rate ceilings: her zones aren't on record", () => {
+  const days = good();
+  days[2] = { ...days[2], detail: "45 min, HR 135 or under, RPE 3." };
+  const problems = checkWeek(draft(days), ctx);
+  assert.deepEqual(problems.map((p) => p.rule), ["hr"]);
+  assert.deepEqual(blockRules(block({ running: ["One run, 25 min, HR ceiling 150, RPE 3.", "Two runs, 25 min each at RPE 3.", "Two runs, 25 and 30 min at RPE 3.", "Two runs, 30 min each at RPE 3."] })), ["hr"]);
+});
+
+test("an easy aerobic day is a real session", () => {
+  const days = good();
+  days[2] = { ...days[2], minutes: 24, detail: "24 min at RPE 2." };
+  const problems = checkWeek(draft(days), ctx);
+  assert.deepEqual(problems.map((p) => p.rule), ["volume"]);
+  assert.match(problems[0].message, /24 minutes. She's an athlete/);
+});
+
+test("one rest day a week", () => {
+  const withBlock: CheckContext = { ...ctx, from: "2026-11-23", to: "2026-11-29", lastStrengthDate: "2026-11-21", block: block() };
+  const week = [rest("2026-11-23"), bike("2026-11-24"), rest("2026-11-25"), bike("2026-11-26"), rest("2026-11-27"), bike("2026-11-28"), bike("2026-11-29")];
+  const problems = checkWeek(draft(week), withBlock);
+  assert.ok(problems.some((p) => p.rule === "rest" && /3 rest days/.test(p.message)));
 });

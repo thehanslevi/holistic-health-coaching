@@ -20,10 +20,10 @@ test("the activities she named are all on the shelf and marked as hers", () => {
 
 test("the coach sees activities by group, with hers, leg load and impact marked", () => {
   const text = activitiesText();
-  assert.match(text, /What she does, in her own words: Swim, Dance, Yoga, Walk, Hike, Rowing machine, Tabata, CrossFit, Climbing, "just to name a few"/);
+  assert.match(text, /What she does, in her own words: Zone 2 bike, Bike commute, Swim, Dance, Yoga, Walk, Bike \(other\), Spin class, Hike, Rowing machine, Tabata, CrossFit, Climbing, "just to name a few"/);
   assert.match(text, /- studio: .*Dance \[hers\] \(impact\).*Yoga \[hers\]/);
   assert.match(text, /Tabata \[hers\] \(hard on legs\) \(impact\)/);
-  assert.match(text, /Spin class \(hard on legs\)/);
+  assert.match(text, /Spin class \[hers\] \(hard on legs\)/);
 });
 
 test("the care shelf holds the ankle work, the knee PT and the run routines, once each", () => {

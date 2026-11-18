@@ -276,7 +276,14 @@ export function movementOf(name: string): string {
     .trim();
 }
 
-const EFFORT = /\bbpm\b|\bhr\b|heart rate|\brpe\b|\bzone ?\d\b|\bz\d\b|\d+\s*(?:\/|out of)\s*10\b/i;
+// Effort is set out of 10. A heart-rate number needs her zones, and there are
+// none on record: on 2026-11-18 the coach made up a 150 ceiling, which she
+// called random and far too low.
+const EFFORT = /\brpe\b|\d+(?:\s*[–-]\s*\d+)?\s*(?:\/|out of)\s*10\b|\beffort (?:of )?\d/i;
+const HR_NUMBER = /\b(?:hr|heart[- ]rate)\b[^.;]{0,25}?\b(?:ceiling|cap|under|below|limit|max|keep|stay)\b[^.;]{0,12}?\d{2,3}\b|\b(?:hr|heart[- ]rate)\s*(?:≤|<|<=)\s*\d{2,3}\b|\b(?:hr|heart[- ]rate)\s*\d{2,3}\s*or\s*(?:under|below|less|lower)\b|\b(?:under|below|ceiling of|cap of)\s*\d{2,3}\s*bpm\b/i;
+
+/** She's an athlete: an easy aerobic session is a real session (2026-11-18). */
+export const EASY_SESSION_MIN = 45;
 
 function compileHolds(holds: Hold[]) {
   return holds.map((h) => ({ ...h, re: new RegExp(h.pattern, "i") }));
@@ -381,7 +388,7 @@ export function checkBlock(block: BlockDraft, ctx: CheckContext): Problem[] {
     add("aerobic", `Give aerobic work that isn't running one line for each of the ${weeks} weeks: what, how long, how hard.`);
   } else {
     const flat = block.aerobic.findIndex((r) => !EFFORT.test(r));
-    if (flat >= 0) add("aerobic", `Aerobic, week ${flat + 1}: say how hard (a heart-rate ceiling, a zone, or an effort out of 10).`);
+    if (flat >= 0) add("aerobic", `Aerobic, week ${flat + 1}: say how hard, as an effort out of 10.`);
   }
   for (const c of block.changes ?? []) {
     if (!c.what?.trim() || !c.why?.trim()) add("changes", "Each change needs what changed and why.");
@@ -389,6 +396,8 @@ export function checkBlock(block: BlockDraft, ctx: CheckContext): Problem[] {
 
   const words = [block.name, block.aim, ...(block.running ?? []), ...(block.aerobic ?? []), ...lifts.flatMap((l) => [l.role, l.gate ?? ""]), ...(block.changes ?? []).flatMap((c) => [c.what, c.why])];
   if (words.some((w) => NUTRITION.test(w ?? ""))) add("nutrition", "Leave food, protein, fuelling and hydration out of the plan.");
+  const hr = words.find((w) => HR_NUMBER.test(w ?? ""));
+  if (hr) add("hr", `Block: no heart-rate numbers; her zones aren't on record. Set effort out of 10. ("${hr.slice(0, 90)}")`);
   out.push(...voiceProblems(words, "Block"));
 
   return out;
@@ -445,7 +454,10 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
     if ((day.discipline === "run" || day.discipline === "activity") && !day.detail?.trim()) add("detail", `${where}: say what to do.`);
     const isAerobic = day.discipline === "activity" && aerobic.has(day.activity?.trim().toLowerCase() ?? "");
     if ((day.discipline === "run" || isAerobic) && day.detail?.trim() && !EFFORT.test(`${day.detail} ${day.title}`)) {
-      add("effort", `${where}: say how hard (a heart-rate ceiling, a zone, or an effort out of 10). "Easy" alone isn't a target.`);
+      add("effort", `${where}: say how hard, as an effort out of 10. "Easy" alone isn't a target.`);
+    }
+    if (isAerobic && (day.minutes ?? 0) < EASY_SESSION_MIN) {
+      add("volume", `${where}: ${day.minutes ?? 0} minutes. She's an athlete; an easy aerobic day is a real session, ${EASY_SESSION_MIN} minutes or more.`);
     }
     if (day.discipline === "run" && !day.minutes) add("minutes", `${where}: give the run in minutes (time on feet).`);
 
@@ -614,6 +626,13 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
     if (!c.what?.trim() || !c.why?.trim()) add("changes", "Each change needs what changed and why.");
     texts.push(c.what ?? "", c.why ?? "");
   }
+  // One full rest day a week (her plan's rolling target), in weeks the days cover in full.
+  for (const [wk, n] of fullWeeks) {
+    if (n < 7) continue;
+    const rests = days.filter((d) => mondayOfISO(d.date) === wk && d.discipline === "rest").length;
+    if (rests > 1) add("rest", `The week of ${wk} has ${rests} rest days. One a week; the other easy days are low effort, not no training.`);
+  }
+
   const note = draft?.note?.trim() ?? "";
   if (!note) add("note", "Write her the note: what these days are for, what's different, and the one thing to watch.");
   else {
@@ -622,6 +641,8 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
     texts.push(note);
   }
   if (texts.some((t) => NUTRITION.test(t))) add("nutrition", "Leave food, protein, fuelling and hydration out of the plan.");
+  const hrText = texts.find((t) => HR_NUMBER.test(t));
+  if (hrText) add("hr", `No heart-rate numbers; her zones aren't on record. Set effort out of 10. ("${hrText.slice(0, 90)}")`);
   out.push(...voiceProblems(texts, "Copy she reads"));
 
   return out;
@@ -711,8 +732,8 @@ export const BLOCK_DRAFT_SCHEMA = {
         additionalProperties: false,
       },
     },
-    running: { type: "array", items: { type: "string" }, description: "Running in each week of the block, first week first: how many runs, how many minutes each, how hard (HR ceiling or effort out of 10). Miles only as a guide." },
-    aerobic: { type: "array", items: { type: "string" }, description: "Aerobic work that isn't running in each week, first week first: what (from her activities), how long, how hard (HR ceiling, zone, or effort out of 10)." },
+    running: { type: "array", items: { type: "string" }, description: "Running in each week of the block, first week first: how many runs, how many minutes each, how hard (effort out of 10; no heart-rate numbers). Miles only as a guide." },
+    aerobic: { type: "array", items: { type: "string" }, description: "Aerobic work that isn't running in each week, first week first: what (from her activities), how long, how hard (effort out of 10; no heart-rate numbers)." },
     changes: { ...CHANGES_SCHEMA, description: "Structural changes from the current plan (a lift swapped, promoted, added, dropped), and why." },
   },
   required: ["name", "aim", "startsOn", "weeks", "lifts", "running", "aerobic", "changes"],
@@ -816,7 +837,7 @@ export function weekPrompt(input: {
     "- An effort answer of 0 or 1 clean reps left means her plan reduces the next load.",
     "- A lift she hasn't done in six weeks or more comes back easier than she left it: less load, or more assistance.",
     "- Her runs are listed with their next-morning scores. Cite the record as it is, the clean scores as well as the bad ones, and start running from what she has been doing lately (name her last run and the gap since).",
-    "- The only joint issues to name are the ones on her sheet. Ankle and calf work is for running durability; don't call anything her active issue unless the sheet says so.",
+    "- The only joint issues to name are the ones on her sheet.",
     "- Count the days in the week she has already lived, from her logs, before you say how many training or rest days a week has.",
     "",
     "STEP 1. The block (submit_block).",
@@ -824,14 +845,16 @@ export function weekPrompt(input: {
     `- Name the main lifts the block is measured by and give each a target for every week. Her plan steps a lift only after ${input.exposures} sessions at a load with the top of the rep range reached and 2–3 reps left, and she confirms each step. A lift done once a week therefore holds a load ${input.exposures} weeks before it moves. A leg lift's rise also waits on the stairs answer, so write that gate. By the last week, the block should look different from the first.`,
     "- Decide what changes from the current plan: a lift swapped, promoted from optional, added, or dropped. Your last review named changes. Make each one here, or say in the block's changes why not.",
     "- Give running one line for each week in minutes (time on feet), with an effort target. Running is back in. Build from her recent runs and next-morning scores, and progress by time on feet and how the knee answers the next morning.",
-    "- Give aerobic work that isn't running one line for each week: what, how long, how hard (a heart-rate ceiling, a zone, or an effort out of 10). Build it from the activities she named as hers (walking, hiking, swimming, rowing are the aerobic ones), every week. Dance, climbing, Tabata and CrossFit are hers too: place them where she would do them, and treat Tabata, CrossFit and long dance sessions as leg load next to runs and leg days.",
+    "- Give aerobic work that isn't running one line for each week: what, how long, how hard (effort out of 10). Build it from the activities she named as hers (walking, hiking, swimming, rowing are the aerobic ones), every week. Dance, climbing, Tabata and CrossFit are hers too: place them where she would do them, and treat Tabata, CrossFit and long dance sessions as leg load next to runs and leg days.",
     "- Give every loaded main lift a line in the block, A's as well as B's.",
     `- Use lifts from her library by id so her history stays attached. A lift she has never logged goes in without an id, at most ${input.maxNew} of those.`,
     "",
     "STEP 2. The days (submit_week), once the block is accepted.",
     `- One entry for every date from ${input.from} to ${input.to}: strength, run, activity, or rest. An activity day names one of her activities.`,
     `- ${input.strengthPerWeek} strength sessions per Monday–Sunday week, counting what she has already logged this week.`,
-    "- Every run and every aerobic activity day says how hard: a heart-rate ceiling, a zone, or an effort out of 10. \"Easy\" alone is not a target. Runs are given in minutes. If the ceiling is lower than her runs usually sit (her average heart rates are in her runs), say what to do when it goes over: a walk break, then carry on.",
+    "- Every run and every aerobic activity day says how hard, as an effort out of 10. \"Easy\" alone is not a target. Runs are given in minutes. Don't set a heart-rate number: her zones aren't on record, and a made-up ceiling (150) was far too low for her. You may cite her own averages from the record as a reference.",
+    "- She is an athlete training to become a better one, the way Purple Patch trained her. An easy day is a real aerobic session at low effort, 45 to 90 minutes. There is one full rest day a week; every other day carries training. Recovery means low effort, not low volume.",
+    "- Her sheet's joint issues are the left knee and the right posterior tibial tendon (related to the knee and to her very flat feet). Plan around both: calf and arch work belongs, and impact and running volume rise with both in mind.",
     "- Set counts stay as her plan writes them. An added set is hers to confirm: propose it in your note.",
     "- Raise one thing at a time. A run going longer and a lower-body load going up do not land on consecutive days.",
     "- Mark the sessions the week is built around as key. The others support them.",
