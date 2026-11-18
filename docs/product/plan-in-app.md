@@ -77,4 +77,30 @@ as the morning push.
 
 ## Her pick
 
-Not yet made.
+**A, the sheet** (2026-11-18). Built the same day, not deployed:
+
+- Plan format: a date holds up to two sessions (`week-plan.ts`); her four
+  answers live in her week's settings (`config.week.countsAs`) and the coach
+  and the check read them from there.
+- Tables: `hrl_blocks`, `hrl_plan_sessions`, `hrl_plan_rewrites` (migration
+  0011, applied; empty until a plan is stored).
+- Today (`PlanToday`): the day's sessions, lifts numbered with targets, care
+  before and after, Start. Train (`PlanWeek`): the block, the week as seven
+  rows, the main lifts by week, the coach's latest note. Red pen with "put it
+  back" on both. With no stored block, both screens are as before.
+- Logger: Start opens it on the planned lifts; the log carries the planned
+  session's id; Resume reopens the same session.
+- Rewrites: after a saved log (`/api/logs`, after the response), after a miss
+  (`/api/plan/morning`, 11:40 UTC daily), and next week on Sundays
+  (`/api/plan/weekly`, 23:00 UTC). 270 seconds each; one that runs out leaves
+  the week as written and says so.
+
+**Open:**
+1. A new block when this one ends: the full writer took 10 minutes in the dry
+   run, past the app's 5. Run by hand (dry run, then `scripts/save-plan.ts`)
+   until there's a longer-running job.
+2. Moving or skipping a planned session from the app (the `her_change`
+   trigger has no button yet).
+3. The 7 am push doesn't name today's sessions yet.
+4. Editing or deleting a log doesn't unlink it from its planned session.
+5. PlansView can't edit her week's settings, counts-as included.

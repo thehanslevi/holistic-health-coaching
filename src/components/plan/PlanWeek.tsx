@@ -11,8 +11,16 @@ import { blockWeekOf, hoursText, sheetMinutes, sheetWeek } from "@/lib/plan-view
 import { useApp } from "@/components/AppShell";
 import { PenNote, RewriteStatus, weekLine } from "@/components/plan/plan-bits";
 
-const dayLabel = (iso: string) =>
-  new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", day: "numeric" }).replace(/(\w+) (\d+)/, "$1 $2");
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const dayLabel = (iso: string) => `${DOW[new Date(`${iso}T12:00:00`).getDay()]} ${Number(iso.slice(8, 10))}`;
+
+/** What she'd call a lift in a narrow table: "Bilateral Leg Press" → "Leg Press". */
+const shortLift = (name: string) =>
+  name
+    .replace(/^Neutral-Grip Dumbbell Bench Press$/i, "DB Bench")
+    .replace(/^Barbell Romanian Deadlift$/i, "RDL")
+    .replace(/\b(Bilateral|Barbell|Machine)\s+/gi, "")
+    .replace(/\bDumbbell\b/gi, "DB");
 
 export default function PlanWeek() {
   const { plan, planConfig } = useApp();
@@ -23,8 +31,9 @@ export default function PlanWeek() {
   const week = blockWeekOf(block, today);
   const minutes = sheetMinutes(days);
   const hours = planConfig.week?.hours;
+  // The coach's latest word, unless every change it made has been put back.
   const note = [...plan.rewrites]
-    .filter((r) => r.status === "applied" && r.note)
+    .filter((r) => r.status === "applied" && r.note && (!r.changes.length || r.changes.some((c) => !c.undone)))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 
   return (
@@ -87,7 +96,7 @@ export default function PlanWeek() {
           <div className="label mt-5">Main lifts by week</div>
           <div
             className="num text-[11px] mt-2 grid gap-x-1.5 gap-y-1.5 items-baseline"
-            style={{ gridTemplateColumns: `minmax(0,1.4fr) repeat(${block.weeks}, minmax(0,1fr))` }}
+            style={{ gridTemplateColumns: `minmax(0,1.5fr) repeat(${block.weeks}, minmax(0,1fr))` }}
           >
             <span className="text-faint">lb</span>
             {Array.from({ length: block.weeks }, (_, i) => (
@@ -97,7 +106,7 @@ export default function PlanWeek() {
             ))}
             {block.lifts.map((l) => (
               <div key={l.exerciseId ?? l.name} className="contents">
-                <span className="font-sans text-[12px] text-ink truncate">{l.name}</span>
+                <span className="font-sans text-[12px] text-ink truncate" title={l.name}>{shortLift(l.name)}</span>
                 {l.byWeek.map((t, i) => (
                   <span key={i} className={i + 1 === week ? "text-accent" : week && i + 1 < week ? "text-faint" : "text-ink"}>
                     {t.replace(/\s*lb\b/g, "").replace(/\s*assist(ance)?\b/i, "")}

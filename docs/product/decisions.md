@@ -32,6 +32,11 @@ Decisions that shape the product, with the reason. Newest first.
   it takes a ride's or a swim's place). Climbing counts as a strength session,
   and so does CrossFit (a climb or a class takes one of the three). Tabata is
   its own hard session, on top of the week, kept away from runs and leg days.
+- **The plan in the app is direction A, "the sheet"** (her pick of three
+  rendered directions). Today reads as the day's training sheet; Train shows
+  the week under the block. The coach's rewrites apply on their own and show
+  in red pen with the reason and "put it back". A load step still waits for
+  her yes. Design: [plan-in-app.md](plan-in-app.md).
 - **Ankle work and knee PT have a home** (the care shelf), placed on days
   where they do a job; offered, never policed.
 - **Her log is what she did.** A lift with no sets wasn't done that day. The

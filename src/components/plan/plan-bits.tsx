@@ -91,6 +91,10 @@ export function RewriteStatus() {
   }
   // A failure this week stands until the next rewrite lands.
   if (latest.status === "failed" && latest.createdAt.slice(0, 10) >= mondayOfISO(todayISO())) {
+    // The app's API key has a spending cap; when it's reached, say that, not "couldn't".
+    if (/usage limit/i.test(latest.error ?? "")) {
+      return <div className="text-[12px] text-hold mt-2">The coach is offline until the app&apos;s API limit resets, so the week stays as written.</div>;
+    }
     return <div className="text-[12px] text-hold mt-2">The week couldn&apos;t be rewritten {TRIGGER[latest.trigger]}; it stays as written.</div>;
   }
   return null;

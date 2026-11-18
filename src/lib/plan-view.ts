@@ -245,7 +245,8 @@ export function plannedWorkout(ps: Pick<PlanSession, "title" | "purpose" | "lift
   });
   return {
     label: ps.title,
-    subtitle: ps.purpose,
+    // The logger prints this in capitals beside the time; the reason lives on Today.
+    subtitle: "From your plan",
     exercises,
     cooldown: (ps.care ?? []).filter((c) => c.when === "after").map((c) => (c.dose ? `${c.name} (${c.dose})` : c.name)),
   };

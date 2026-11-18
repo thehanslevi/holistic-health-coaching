@@ -10,8 +10,10 @@ the call); Hannah picked A. Design and what's built: [plan-in-app.md](plan-in-ap
 
 **Found first:** no plan could match her week. Her week is 9–10 sessions over
 six training days, and the plan held one session per date, so the week check
-added last session could never pass. Plan seven, written to that check, spent
-its run being sent back (PLAN_SEVEN_RESULT).
+added last session could never pass. Plan seven, written to that check, never
+finished: last session's run of it was sent back for an hour, then stopped on
+the API key's usage limit without writing anything. A second copy I started,
+not knowing that run was still going, ran 37 minutes before I stopped it.
 
 **Changed:**
 - A date holds up to two sessions; rest stays alone; never two runs or two
@@ -22,7 +24,14 @@ its run being sent back (PLAN_SEVEN_RESULT).
   keeps its spacing; dance takes a ride's or a swim's place; Tabata sits on
   top of the week, off run and strength days, out of her hours. `diffPlan`
   now reports changes to the week settings.
-- Plan eight, written to the new format: PLAN_EIGHT_RESULT.
+- Plan eight, written to the new format, was accepted in 15 minutes, just
+  before the key's limit. Its full week (Nov 23–29) is 3 strength, 3 runs,
+  2 rides (one 90 min), a swim and a rest day, 7.3 hours, with doubles on
+  Tuesday, Friday and Sunday. Stored as the plan: block "Legs loaded, running
+  back" (from Nov 16, 4 weeks), 14 sessions Nov 19–29
+  (`private/week-dry-run-2026-11-19.json`, copy `.v8.json`). Two of its
+  reasons assume a Wednesday B that isn't logged; this morning's brief still
+  said "Full Body B tonight" from the old rotation.
 - The app: three tables, Today's sheet, Train's week sheet, the red pen with
   "put it back", the logger on the planned lifts, rewrites after each saved
   log and each miss, and next week written on Sundays.
@@ -30,15 +39,30 @@ its run being sent back (PLAN_SEVEN_RESULT).
 **Checks:** 226 tests pass (new: doubles, her four answers, a rewrite's
 reasons, how a rewrite compares with the plan, the red pen, the planned
 workout in the logger). Typecheck clean; lint shows no new errors.
-BROWSER_CHECK
+In the browser pane, with writes blocked except one "put it back": Today
+without a plan is unchanged; with plan eight, Today shows Saturday's A (lifts
+in order, core marks, reasons, Start) and "Your plan starts Thursday" today;
+Train shows the week, the lifts by week and the coach's note; Start opened
+the logger on the planned lifts (8, 7 core, the planned targets, stand-ins
+as alternatives). A hand-made change, labeled in the record as Claude's test
+and not hers, showed in red pen on Thursday, and "Put it back" restored the
+original (checked in the database). No real coach rewrite was run: the key
+is capped.
 
 **Open (next session):**
-1. Her go to deploy v6.16 and v7.0 together.
-2. A new block when this one ends needs the long run (10 minutes); by hand
+1. The app's Anthropic key hit its usage limit (back Dec 1, 00:00 UTC, or
+   when she raises it in the Anthropic console). Until then the live coach
+   is offline (brief, chat, reviews), and every rewrite would fail; the
+   screens say so. The rewrite path has never run with the coach: test it
+   first once the key works.
+2. Her go to deploy v6.16 and v7.0 together.
+3. The morning brief and the week card's NEXT still speak of the old
+   rotation; they should read the plan.
+4. A new block when this one ends (Dec 13) needs the long run; by hand
    until there's a job for it.
-3. Moving or skipping a planned session from the app; the 7 am push naming
+5. Moving or skipping a planned session from the app; the 7 am push naming
    today's sessions; editing a log unlinking it.
-4. Her heart-rate zones; whether to loosen the kept knee rules; PlansView
+6. Her heart-rate zones; whether to loosen the kept knee rules; PlansView
    editing her week's settings.
 
 ## 2026-11-18 · Coached plan: the week writer (DRY RUN, not in the app)
@@ -91,9 +115,9 @@ were checked only by the rules.
    specified API usage limits. You will regain access on 2026-12-01 at 00:00
    UTC." The app's Anthropic key is capped, so the coach (morning brief,
    chat, reviews) is offline in the live app too until Hannah raises the
-   limit in the Anthropic console or Dec 1. The latest plan on disk is plan
-   six (`private/week-dry-run-2026-11-18.json`, written to the old 2-a-week
-   structure). Rerun the dry run for plan seven once the key works.
+   limit in the Anthropic console or Dec 1. (Later the same evening: plan
+   eight, written to the new format, finished before the limit and is
+   stored as the plan. See v7.0 above.)
 2. Dance, climbing, Tabata and CrossFit are still never placed; ask her how
    they fit her week.
 3. Put the plan in the app: store the block and days, show them on Today and

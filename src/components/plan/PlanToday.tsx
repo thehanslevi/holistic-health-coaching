@@ -22,19 +22,24 @@ function Lifts({ s }: { s: PlanSession }) {
     <>
       {before.length > 0 && <div className="label !tracking-[0.08em] mt-2.5">Before · {care(before)}</div>}
       <div className="mt-1.5">
-        {lifts.map((l, i) => (
-          <div key={`${l.exerciseId ?? l.name}-${i}`} className="grid grid-cols-[22px_1fr_auto] gap-2 py-1.5 border-b border-line items-baseline">
-            <span className="num text-faint text-[11px]">{String(i + 1).padStart(2, "0")}</span>
-            <span className={`text-[13px] leading-snug ${l.core ? "text-ink" : "text-muted"}`}>
-              {l.name}
-              {l.core && <span className="text-accent ml-1.5 text-[10px] align-middle">■</span>}
-              {l.why && <span className="block text-[11px] text-faint mt-0.5">{l.why}</span>}
-            </span>
-            <span className="num text-[12px] text-ink whitespace-nowrap">
-              {l.sets}×{l.reps.replace(/\s*reps?\b/, "")} · {shortTarget(l.target)}
-            </span>
-          </div>
-        ))}
+        {lifts.map((l, i) => {
+          const dose = `${l.sets}×${l.reps.replace(/\s*reps?\b/, "")} · ${shortTarget(l.target)}`;
+          // A long dose ("1×6–8 per side · Bodyweight") goes under the name
+          // rather than squeezing it into a narrow column.
+          const long = dose.length > 18;
+          return (
+            <div key={`${l.exerciseId ?? l.name}-${i}`} className={`grid ${long ? "grid-cols-[22px_1fr]" : "grid-cols-[22px_1fr_auto]"} gap-2 py-1.5 border-b border-line items-baseline`}>
+              <span className="num text-faint text-[11px]">{String(i + 1).padStart(2, "0")}</span>
+              <span className={`text-[13px] leading-snug ${l.core ? "text-ink" : "text-muted"}`}>
+                {l.name}
+                {l.core && <span className="text-accent ml-1.5 text-[10px] align-middle">■</span>}
+                {long && <span className="num block text-[12px] text-ink mt-0.5">{dose}</span>}
+                {l.why && <span className="block text-[11px] text-faint mt-0.5">{l.why}</span>}
+              </span>
+              {!long && <span className="num text-[12px] text-ink whitespace-nowrap">{dose}</span>}
+            </div>
+          );
+        })}
       </div>
       <div className="flex justify-between items-baseline gap-3 mt-2">
         <span className="label !tracking-[0.08em]">{after.length ? `After · ${care(after)}` : ""}</span>
@@ -62,6 +67,7 @@ export default function PlanToday() {
   const marks = useMemo(() => redPen(plan).filter((m) => m.date === today), [plan, today]);
   const week = blockWeekOf(plan.block, today);
   const training = sessions.filter((s) => s.discipline !== "rest");
+  const firstDay = plan.sessions.reduce<string | null>((m, s) => (!m || s.date < m ? s.date : m), null);
   const minutes = training.reduce((m, s) => m + (s.minutes ?? 0), 0);
 
   return (
@@ -78,7 +84,13 @@ export default function PlanToday() {
         )}
       </div>
 
-      {!sessions.length && <div className="text-[13px] text-muted mt-2">Nothing planned today.</div>}
+      {!sessions.length && (
+        <div className="text-[13px] text-muted mt-2">
+          {firstDay && firstDay > today
+            ? `Your plan starts ${new Date(`${firstDay}T12:00:00`).toLocaleDateString("en-US", { weekday: "long" })}.`
+            : "Nothing planned today."}
+        </div>
+      )}
 
       {sessions.map((s, i) => {
         const mark = marks.find((m) => m.after?.id === s.id);
