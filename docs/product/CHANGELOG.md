@@ -3,6 +3,44 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-18 · v7.0 — The coached plan in the app, direction A "the sheet" (BUILT, not deployed)
+
+Three directions were shown as rendered mocks (A the sheet, B the board, C
+the call); Hannah picked A. Design and what's built: [plan-in-app.md](plan-in-app.md).
+
+**Found first:** no plan could match her week. Her week is 9–10 sessions over
+six training days, and the plan held one session per date, so the week check
+added last session could never pass. Plan seven, written to that check, spent
+its run being sent back (PLAN_SEVEN_RESULT).
+
+**Changed:**
+- A date holds up to two sessions; rest stays alone; never two runs or two
+  strength sessions on a day. The check counts sessions by what they are.
+- Her answers on four activities (decisions.md) went into her week's settings
+  as `countsAs`, saved through the plan editor's path (an undoable change on
+  her plan): a climb or a CrossFit class counts as a strength session and
+  keeps its spacing; dance takes a ride's or a swim's place; Tabata sits on
+  top of the week, off run and strength days, out of her hours. `diffPlan`
+  now reports changes to the week settings.
+- Plan eight, written to the new format: PLAN_EIGHT_RESULT.
+- The app: three tables, Today's sheet, Train's week sheet, the red pen with
+  "put it back", the logger on the planned lifts, rewrites after each saved
+  log and each miss, and next week written on Sundays.
+
+**Checks:** 226 tests pass (new: doubles, her four answers, a rewrite's
+reasons, how a rewrite compares with the plan, the red pen, the planned
+workout in the logger). Typecheck clean; lint shows no new errors.
+BROWSER_CHECK
+
+**Open (next session):**
+1. Her go to deploy v6.16 and v7.0 together.
+2. A new block when this one ends needs the long run (10 minutes); by hand
+   until there's a job for it.
+3. Moving or skipping a planned session from the app; the 7 am push naming
+   today's sessions; editing a log unlinking it.
+4. Her heart-rate zones; whether to loosen the kept knee rules; PlansView
+   editing her week's settings.
+
 ## 2026-11-18 · Coached plan: the week writer (DRY RUN, not in the app)
 
 Hannah: "I still don't think Volt is a very good app." Reactive, obvious, not
@@ -49,8 +87,13 @@ problems (plans 2–4); each round's findings became checks above. Plans 5–6
 were checked only by the rules.
 
 **Open (next session):**
-1. Read plan seven (`private/week-dry-run-2026-11-18.json`); does it match
-   her week and read like a coached week?
+1. Plan seven was NOT written: the run failed with "You have reached your
+   specified API usage limits. You will regain access on 2026-12-01 at 00:00
+   UTC." The app's Anthropic key is capped, so the coach (morning brief,
+   chat, reviews) is offline in the live app too until Hannah raises the
+   limit in the Anthropic console or Dec 1. The latest plan on disk is plan
+   six (`private/week-dry-run-2026-11-18.json`, written to the old 2-a-week
+   structure). Rerun the dry run for plan seven once the key works.
 2. Dance, climbing, Tabata and CrossFit are still never placed; ask her how
    they fit her week.
 3. Put the plan in the app: store the block and days, show them on Today and
