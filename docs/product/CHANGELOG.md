@@ -33,8 +33,9 @@ process / screen for a long time"; the label was "Saving…". Then "Deploy it".
   repeated save reaching the server.
 - **Resolved 2026-11-18:** the Nov 16 log is complete. She says it was an
   incomplete circuit and the log is what she did; she didn't leg press. The
-  leg-press effort answer on that log (1 rep left, no sets) is stray and is
-  ignored wherever a lift has no sets that day.
+  leg-press effort answer on that log (1 rep left, no sets) was stray. With
+  her OK it was deleted from the log on 2026-11-18 (only that field; the
+  bench answer, sets and everything else unchanged).
 - **Changed in the voice rewrite guide (src/lib/voice.ts),** which rewrites
   every coach message and the brief. Two style examples used the right ankle;
   both now use neutral ones (Claude's wording):
