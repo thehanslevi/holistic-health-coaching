@@ -15,6 +15,7 @@ import { planConfigOf, type PlanConfig } from "@/lib/plan";
 import type { ScheduleMove } from "@/lib/schedule";
 import type { ProgramChangeLite } from "@/lib/plan-history";
 import type { WatchWorkout } from "@/lib/analytics";
+import { EMPTY_PLAN, type PlanState } from "@/lib/plan-view";
 import TodayView from "@/components/today/TodayView";
 import TrainView from "@/components/train/TrainView";
 import ProgressView from "@/components/progress/ProgressView";
@@ -65,10 +66,16 @@ type AppContextValue = {
   /** Watch workouts with no Volt log behind them, last year. Counted wherever
    *  the week is counted, so a week the Watch recorded never reads empty. */
   watch: WatchWorkout[];
+  /** The coached plan: its block, the sessions around this week, what recent
+   *  rewrites changed. Empty until a block is stored. */
+  plan: PlanState;
+  refreshPlan: () => Promise<void>;
 };
 
 export type TrainIntent =
   | { type: "session"; sessionKey: string; date?: string; mode?: SessionMode }
+  /** Start a session from the coached plan: the logger opens on its lifts. */
+  | { type: "planned"; sessionId: string }
   | { type: "run"; date?: string }
   | { type: "xtrain"; date?: string };
 
@@ -124,6 +131,7 @@ export default function AppShell() {
   const [moves, setMoves] = useState<ScheduleMove[]>([]);
   const [changes, setChanges] = useState<ProgramChangeLite[]>([]);
   const [watch, setWatch] = useState<WatchWorkout[]>([]);
+  const [plan, setPlan] = useState<PlanState>(EMPTY_PLAN);
   const planConfig = useMemo(
     () => planConfigOf(activePhase?.config ?? null, activePhase?.phase_number),
     [activePhase?.config, activePhase?.phase_number],
@@ -218,6 +226,22 @@ export default function AppShell() {
       /* decision falls back to "no dose change recorded" */
     }
   }, []);
+  const refreshPlan = useCallback(async () => {
+    try {
+      setPlan(await api<PlanState>("/api/plan"));
+    } catch {
+      /* no plan reads as the fixed rotation, as before */
+    }
+  }, []);
+
+  // A saved log sets off a rewrite on the server (a few minutes). While one is
+  // running, look again every 15 seconds so the red pen lands without a reload.
+  // (The server marks one that never finished as failed.)
+  useEffect(() => {
+    if (!plan.rewrites.some((r) => r.status === "running")) return;
+    const t = setTimeout(() => void refreshPlan(), 15_000);
+    return () => clearTimeout(t);
+  }, [plan, refreshPlan]);
 
 
   useEffect(() => {
@@ -226,7 +250,8 @@ export default function AppShell() {
     refreshPhase();
     refreshMoves();
     refreshChanges();
-  }, [refreshLogs, refreshOverrides, refreshPhase, refreshMoves, refreshChanges]);
+    refreshPlan();
+  }, [refreshLogs, refreshOverrides, refreshPhase, refreshMoves, refreshChanges, refreshPlan]);
 
   const value = useMemo<AppContextValue>(
     () => ({
@@ -255,7 +280,11 @@ export default function AppShell() {
       logs,
       logsLoading,
       refreshLogs,
-      addLog: (log) => setLogs((prev) => [log, ...prev]),
+      addLog: (log) => {
+        setLogs((prev) => [log, ...prev]);
+        // The server links it to the plan and starts a rewrite; pick both up.
+        setTimeout(() => void refreshPlan(), 2500);
+      },
       updateLog: (log) =>
         setLogs((prev) =>
           prev
@@ -293,8 +322,10 @@ export default function AppShell() {
       changes,
       refreshChanges,
       watch,
+      plan,
+      refreshPlan,
     }),
-    [tab, coachDraft, trainIntent, logs, logsLoading, refreshLogs, refreshOverrides, overrides, activePhase, refreshPhase, sessions, planConfig, moves, refreshMoves, changes, refreshChanges, watch],
+    [tab, coachDraft, trainIntent, logs, logsLoading, refreshLogs, refreshOverrides, overrides, activePhase, refreshPhase, sessions, planConfig, moves, refreshMoves, changes, refreshChanges, watch, plan, refreshPlan],
   );
 
   return (

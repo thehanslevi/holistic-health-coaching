@@ -105,6 +105,13 @@ export async function readPlan(from: string, to: string): Promise<PlanState> {
   ]);
   if (sessionsRes.error) throw new Error(sessionsRes.error.message);
   if (rewritesRes.error) throw new Error(rewritesRes.error.message);
+  // A rewrite still "running" after ten minutes outlived its function: it
+  // didn't finish, and the plan stayed as it was.
+  const stale = (rewritesRes.data ?? []).filter((r) => r.status === "running" && Date.now() - Date.parse(r.created_at as string) > 10 * 60_000);
+  for (const r of stale) {
+    await failRewrite(r.id as string, "Didn't finish; the week stayed as it was.");
+    r.status = "failed";
+  }
   const rewrites = (rewritesRes.data ?? []).map(rewriteOf).filter((r) => r.to >= from && r.from <= to);
   const beforeIds = [...new Set(rewrites.flatMap((r) => r.changes.map((c) => c.before)).filter((id): id is string => !!id))];
   let replaced: PlanSession[] = [];

@@ -14,6 +14,7 @@ import { STAIRS_OPTIONS, runTraffic, todayISO, type StairsResponse } from "@/lib
 import { pendingStairChecks, type PendingStairs } from "@/lib/restart";
 import { isRunLog, type Checkin, type HealthRow, type Readiness, type SymptomResponse } from "@/lib/types";
 import NextWorkout from "@/components/today/NextWorkout";
+import PlanToday from "@/components/plan/PlanToday";
 import { cycleChip, cyclePractical, type CycleState } from "@/lib/cycle";
 import { freshness } from "@/lib/freshness";
 import { primeVoices, speak, speechSupported, stopSpeaking } from "@/lib/speech";
@@ -224,7 +225,7 @@ function StairsCheckCard({ item, question }: { item: PendingStairs; question: st
 }
 
 export default function TodayView() {
-  const { logs, goTrain, setTab, activePhase, planConfig, watch } = useApp();
+  const { logs, goTrain, setTab, activePhase, planConfig, watch, plan } = useApp();
   const [checkin, setCheckin] = useState<Checkin | null | undefined>(undefined);
   const [brief, setBrief] = useState<string | null>(null);
   const [briefInputs, setBriefInputs] = useState<BriefInputs | null>(null);
@@ -515,8 +516,9 @@ export default function TodayView() {
         <StairsCheckCard key={item.id} item={item} question={planConfig.check.question} />
       ))}
 
-      {/* The next planned workout: start it, do the short version, or move it. */}
-      <NextWorkout />
+      {/* The coached plan's day when there is one; otherwise the next workout in
+          the rotation: start it, do the short version, or move it. */}
+      {plan.block && plan.sessions.length ? <PlanToday /> : <NextWorkout />}
 
       {/* Weekly training mix — the shape she trains in */}
       <div className="mt-4">

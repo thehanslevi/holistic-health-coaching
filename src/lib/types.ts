@@ -90,6 +90,9 @@ export type SessionLogData = {
   schemaVersion?: 2;
   /** Which plan this was done under, by id and by name at the time. */
   planId?: string | null;
+  /** The coached plan's session this did (hrl_plan_sessions), when started
+   *  from the plan. */
+  planSessionId?: string | null;
   planName?: string | null;
   /** Full gym workout, the short gym version, or the home fallback. */
   mode?: SessionMode;

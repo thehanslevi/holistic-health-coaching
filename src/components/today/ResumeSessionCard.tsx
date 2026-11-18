@@ -27,14 +27,18 @@ export default function ResumeSessionCard() {
       <div className="min-w-0">
         <div className="label !text-accent">Unfinished workout</div>
         <div className="text-[13px] text-ink mt-1 leading-snug">
-          {session ? session.label : draft.sessionKey}
+          {draft.planTitle ?? (session ? session.label : draft.sessionKey)}
           {modeWord}
           {done ? `, ${done} set${done === 1 ? "" : "s"} ticked` : ""}. Pick up where you left off.
         </div>
       </div>
       <div className="flex items-center gap-2 shrink-0">
         <button
-          onClick={() => goTrain({ type: "session", sessionKey: draft.sessionKey, ...(draft.mode ? { mode: draft.mode } : {}) })}
+          onClick={() =>
+            draft.planSessionId
+              ? goTrain({ type: "planned", sessionId: draft.planSessionId })
+              : goTrain({ type: "session", sessionKey: draft.sessionKey, ...(draft.mode ? { mode: draft.mode } : {}) })
+          }
           className="display bg-accent text-accent-ink text-[12px] tracking-[0.08em] px-3 py-2 cursor-pointer hover:brightness-110 transition"
         >
           Resume

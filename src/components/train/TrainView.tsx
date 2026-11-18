@@ -5,8 +5,11 @@ import {
   PHASE,
   PHASE_DATES,
   SESSION_ORDER,
+  type Session,
   type SessionKey,
 } from "@/lib/program";
+import { plannedWorkout, sessionKeyFor } from "@/lib/plan-view";
+import PlanWeek from "@/components/plan/PlanWeek";
 import { phaseDateRange, phaseLabel } from "@/lib/phase-format";
 import { Card, Segmented, SectionLabel } from "@/components/ui";
 import SessionLogger from "@/components/train/SessionLogger";
@@ -21,7 +24,7 @@ import { useApp } from "@/components/AppShell";
 
 type Screen =
   | { name: "home" }
-  | { name: "session"; key: SessionKey; date?: string; mode?: SessionMode }
+  | { name: "session"; key: SessionKey; date?: string; mode?: SessionMode; fromPlan?: { id: string; workout: Session } }
   | { name: "run"; date?: string }
   | { name: "xtrain"; date?: string }
   | { name: "program-review" }
@@ -29,7 +32,7 @@ type Screen =
   | { name: "plans" };
 
 export default function TrainView() {
-  const { trainIntent, consumeTrainIntent, tab, activePhase, planConfig, sessions } = useApp();
+  const { trainIntent, consumeTrainIntent, tab, activePhase, planConfig, sessions, plan } = useApp();
   // The active plan's workouts, by role. Everything else stays reachable below.
   const rotation = planConfig.sequence.length ? planConfig.sequence : [planConfig.fullSession];
   const roles = [
@@ -49,10 +52,20 @@ export default function TrainView() {
       if (!intent) return;
       if (intent.type === "session")
         setScreen({ name: "session", key: intent.sessionKey as SessionKey, date: intent.date, mode: intent.mode });
-      else if (intent.type === "run") setScreen({ name: "run", date: intent.date });
+      else if (intent.type === "planned") {
+        // A session from the coached plan: strength opens the logger on its
+        // lifts; a run or an activity opens its logger on that day.
+        const ps = plan.sessions.find((s) => s.id === intent.sessionId);
+        if (!ps) return;
+        if (ps.discipline === "strength") {
+          const key = sessionKeyFor(ps.title, planConfig.sequence, planConfig.fullSession);
+          setScreen({ name: "session", key, date: ps.date, mode: "full", fromPlan: { id: ps.id, workout: plannedWorkout(ps, sessions) } });
+        } else if (ps.discipline === "run") setScreen({ name: "run", date: ps.date });
+        else setScreen({ name: "xtrain", date: ps.date });
+      } else if (intent.type === "run") setScreen({ name: "run", date: intent.date });
       else setScreen({ name: "xtrain", date: intent.date });
     }
-  }, [tab, trainIntent, consumeTrainIntent]);
+  }, [tab, trainIntent, consumeTrainIntent, plan.sessions, planConfig.sequence, planConfig.fullSession, sessions]);
 
   if (screen.name === "session")
     return (
@@ -60,6 +73,7 @@ export default function TrainView() {
         sessionKey={screen.key}
         initialDate={screen.date}
         mode={screen.mode}
+        fromPlan={screen.fromPlan}
         onClose={() => setScreen({ name: "home" })}
       />
     );
@@ -93,6 +107,9 @@ export default function TrainView() {
           {activePhase ? phaseDateRange(activePhase) : PHASE_DATES} <span className="text-accent">›</span>
         </button>
       </div>
+
+      {/* The coached plan's week, when there is one: the sheet. */}
+      {plan.block && <PlanWeek />}
 
       <div className="mb-4">
         <Segmented

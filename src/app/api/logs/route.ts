@@ -1,6 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { checkAuth, errorResponse } from "@/lib/auth";
+import { afterLogSaved } from "@/lib/plan-rewrite";
 import { supabase } from "@/lib/supabase";
+import type { LogRow } from "@/lib/types";
+
+// A saved log can set off a rewrite of the rest of the week (the coached plan),
+// which runs after the response and needs the time.
+export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
   const unauthorized = checkAuth(req);
@@ -62,6 +68,9 @@ export async function POST(req: NextRequest) {
       .select()
       .single();
     if (error) throw new Error(error.message);
+    // The coached plan: link this to its planned session and rewrite the rest
+    // of the week. After the response, so the save never waits on the coach.
+    after(() => afterLogSaved(row as LogRow));
     return NextResponse.json(row, { status: 201 });
   } catch (e) {
     return errorResponse(e);

@@ -15,6 +15,7 @@ import {
   tierLabel,
   todayISO,
   type Exercise,
+  type Session,
   type SessionKey,
   type Tier,
 } from "@/lib/program";
@@ -432,12 +433,16 @@ export default function SessionLogger({
   sessionKey,
   initialDate,
   mode: modeProp,
+  fromPlan,
   onClose,
 }: {
   sessionKey: SessionKey;
   initialDate?: string;
   /** Full gym session, the short version, or the home fallback. */
   mode?: SessionMode;
+  /** A session from the coached plan: the logger runs its lifts, in the
+   *  coach's order, and the log carries its id. */
+  fromPlan?: { id: string; workout: Session };
   onClose: () => void;
 }) {
   // Resolved, not the code template — this is the workout she actually does, so
@@ -447,7 +452,7 @@ export default function SessionLogger({
   // however the logger was reopened (Resume, Start, the calendar).
   const [draft] = useState(() => {
     const d = readSessionDraft();
-    if (!d || d.sessionKey !== sessionKey) return null;
+    if (!d || d.sessionKey !== sessionKey || (d.planSessionId ?? null) !== (fromPlan?.id ?? null)) return null;
     // She picked a different mode and nothing in the old draft was ticked:
     // start fresh in the mode she picked rather than reopen the old one.
     const ticked = Object.values(d.doneSets ?? {}).some(Boolean);
@@ -458,7 +463,7 @@ export default function SessionLogger({
   // An unfinished workout of a DIFFERENT session: starting this one replaces it.
   const [otherDraft] = useState(() => {
     const d = readSessionDraft();
-    if (!d || d.sessionKey === sessionKey) return null;
+    if (!d || (d.sessionKey === sessionKey && (d.planSessionId ?? null) === (fromPlan?.id ?? null))) return null;
     const sets = Object.values(d.doneSets ?? {}).filter(Boolean).length;
     return sets ? { sessionKey: d.sessionKey, sets } : null;
   });
@@ -467,7 +472,7 @@ export default function SessionLogger({
   // The short version of a rotation workout is its core (Tier A) lifts only;
   // the optional ones aren't offered. Everything below reads this session.
   const coreOnly = mode === "short" && !planConfig.shortSession && planConfig.shortCoreOnly && sessionKey !== "S1";
-  const fullSession = sessions[sessionKey];
+  const fullSession = fromPlan?.workout ?? sessions[sessionKey];
   const session = useMemo(
     () => (coreOnly ? { ...fullSession, exercises: fullSession.exercises.filter((e) => (e.tier ?? "A") === "A") } : fullSession),
     [coreOnly, fullSession],
@@ -681,6 +686,8 @@ export default function SessionLogger({
     if (stage.name === "exercise" || stage.name === "finish") {
       writeSessionDraft({
         sessionKey,
+        planSessionId: fromPlan?.id ?? null,
+        planTitle: fromPlan?.workout.label ?? null,
         mode,
         stage,
         log,
@@ -692,7 +699,7 @@ export default function SessionLogger({
         restLabel,
       });
     }
-  }, [stage, log, doneSets, touched, hints, sessionKey, mode, restEndsAt, restLabel]);
+  }, [stage, log, doneSets, touched, hints, sessionKey, fromPlan, mode, restEndsAt, restLabel]);
 
   // Voice cues (built-in speech), remembered across sessions.
   const [voiceOn, setVoiceOn] = useState(false);
@@ -957,6 +964,7 @@ export default function SessionLogger({
       mode,
       planId: activePhase?.id && activePhase.id !== "seed" ? activePhase.id : null,
       planName: activePhase?.name ?? null,
+      ...(fromPlan ? { planSessionId: fromPlan.id } : {}),
       sessionLabel: session.label,
       exercises: records,
     };

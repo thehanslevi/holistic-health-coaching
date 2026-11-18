@@ -12,6 +12,10 @@ const DRAFT_MAX_AGE = 48 * 3600 * 1000;
 
 export type SessionDraft = {
   sessionKey: string;
+  /** Started from the coached plan: its session id and title, so Resume
+   *  reopens the same lifts. */
+  planSessionId?: string | null;
+  planTitle?: string | null;
   /** Full, short (core only) or home. A resumed session keeps the mode it was
    *  started in, so a Core-only day can't come back and save as a full one. */
   mode?: SessionMode;
