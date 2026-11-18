@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ACTIVITIES, activitiesText, careNames, careShelf, careText } from "./activities.ts";
+import { ACTIVITIES, HER_ACTIVITIES, activitiesText, careNames, careShelf, careText } from "./activities.ts";
 import { XTRAIN_MODALITIES } from "./program.ts";
 
 test("every type the cross-training logger offers is an activity, under the same name", () => {
@@ -13,9 +13,16 @@ test("every type the cross-training logger offers is an activity, under the same
   assert.equal(new Set(ACTIVITIES.map((a) => a.name.toLowerCase())).size, ACTIVITIES.length, "no activity listed twice");
 });
 
-test("the coach sees activities by group, with leg load and impact marked", () => {
+test("the activities she named are all on the shelf and marked as hers", () => {
+  for (const name of HER_ACTIVITIES) assert.ok(ACTIVITIES.find((a) => a.name === name)?.hers, name);
+  assert.equal(ACTIVITIES.filter((a) => a.hers).length, HER_ACTIVITIES.length);
+});
+
+test("the coach sees activities by group, with hers, leg load and impact marked", () => {
   const text = activitiesText();
-  assert.match(text, /- studio: .*Dance \(impact\).*Yoga/);
+  assert.match(text, /What she does, in her own words: Swim, Dance, Yoga, Walk, Hike, Rowing machine, Tabata, CrossFit, Climbing, "just to name a few"/);
+  assert.match(text, /- studio: .*Dance \[hers\] \(impact\).*Yoga \[hers\]/);
+  assert.match(text, /Tabata \[hers\] \(hard on legs\) \(impact\)/);
   assert.match(text, /Spin class \(hard on legs\)/);
 });
 

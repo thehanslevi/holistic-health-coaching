@@ -21,7 +21,14 @@ export type Activity = {
   legs: "easy" | "moderate" | "hard";
   /** Jumping or pounding. */
   impact: boolean;
+  /** One she does: named by her on 2026-11-18. */
+  hers?: boolean;
 };
+
+/** What she does besides lifting and running, in her words (2026-11-18):
+ *  "yoga, dance, rowing, climbing, hiking, walking, swimming, tabata,
+ *  Crossfit, just to name a few". Matched to the shelf names below. */
+export const HER_ACTIVITIES = ["Yoga", "Dance", "Rowing machine", "Climbing", "Hike", "Walk", "Swim", "Tabata", "CrossFit"];
 
 const a = (name: string, group: Activity["group"], legs: Activity["legs"], impact = false): Activity => ({ name, group, legs, impact });
 
@@ -55,6 +62,8 @@ export const ACTIVITIES: Activity[] = [
   a("Stretching", "studio", "easy"),
   a("Tai chi", "studio", "easy"),
   a("HIIT class", "studio", "hard", true),
+  a("Tabata", "studio", "hard", true),
+  a("CrossFit", "studio", "hard", true),
   a("Boxing", "studio", "moderate", true),
   // Sport and outdoors
   a("Climbing", "sport", "moderate"),
@@ -75,6 +84,11 @@ export const ACTIVITIES: Activity[] = [
   a("Foam rolling", "recovery", "easy"),
 ];
 
+for (const name of HER_ACTIVITIES) {
+  const found = ACTIVITIES.find((x) => x.name === name);
+  if (found) found.hers = true;
+}
+
 // Every type the logger offers must be on the shelf.
 for (const m of XTRAIN_MODALITIES) {
   if (!ACTIVITIES.some((x) => x.name === m)) ACTIVITIES.push(a(m, "other", "moderate"));
@@ -83,9 +97,12 @@ for (const m of XTRAIN_MODALITIES) {
 export function activitiesText(list: Activity[] = ACTIVITIES): string {
   const groups: Activity["group"][] = ["aerobic", "studio", "sport", "recovery", "other"];
   return [
-    "HER ACTIVITIES (what a day that isn't strength, a run or rest can be; use the name as written):",
+    "HER ACTIVITIES (what a day that isn't strength, a run or rest can be; use the name as written).",
+    `What she does, in her own words: ${list.filter((x) => x.hers).map((x) => x.name).join(", ")}, "just to name a few". Build the week from these first; the rest of the list is there when one of hers doesn't fit.`,
     ...groups.map((g) => {
-      const items = list.filter((x) => x.group === g).map((x) => `${x.name}${x.legs === "hard" ? " (hard on legs)" : ""}${x.impact ? " (impact)" : ""}`);
+      const items = list
+        .filter((x) => x.group === g)
+        .map((x) => `${x.name}${x.hers ? " [hers]" : ""}${x.legs === "hard" ? " (hard on legs)" : ""}${x.impact ? " (impact)" : ""}`);
       return `- ${g}: ${items.join(", ")}`;
     }),
   ].join("\n");
