@@ -48,6 +48,7 @@ import { useVoiceRecorder } from "@/lib/useVoiceRecorder";
 import { clearSessionDraft, readSessionDraft, writeSessionDraft } from "@/lib/session-draft";
 import { newSaveId, saveLog } from "@/lib/save-log";
 import { parseSetSpeech } from "@/lib/set-speech";
+import { buildLibrary, type LibraryEntry } from "@/lib/library";
 
 const REST_SECONDS = 90;
 
@@ -156,14 +157,19 @@ function Stepper({
   onChange,
   step,
   label,
+  hint,
 }: {
   value: string;
   onChange: (v: string) => void;
   step: number;
   label: string;
+  /** The suggested number, shown greyed while the box is empty. +/- start from
+   *  it, and ticking the set takes it if she typed nothing. */
+  hint?: string;
 }) {
   const bump = (dir: 1 | -1) => {
-    const next = (Number(value) || 0) + dir * step;
+    const base = value !== "" ? Number(value) || 0 : Number(hint) || 0;
+    const next = base + dir * step;
     onChange(next > 0 ? String(next) : "");
   };
   return (
@@ -180,9 +186,9 @@ function Stepper({
           type="number"
           inputMode="decimal"
           value={value}
-          placeholder="0"
+          placeholder={hint || "0"}
           onChange={(e) => onChange(e.target.value)}
-          className="stat-num w-full min-w-0 bg-transparent text-center text-[24px] text-ink outline-none py-2"
+          className="stat-num w-full min-w-0 bg-transparent text-center text-[24px] text-ink outline-none py-2 placeholder:text-faint"
         />
         <button
           onClick={() => bump(1)}
@@ -347,6 +353,79 @@ function SkipOrSwap({
   );
 }
 
+// ─── Add a lift the plan didn't have (today only) ────────────────────────────
+// Copy: Claude's draft.
+
+function AddLift({
+  library,
+  inSession,
+  onAdd,
+}: {
+  library: LibraryEntry[];
+  /** Lifts already in this session (by id), marked rather than hidden. */
+  inSession: Set<string>;
+  onAdd: (pick: { id?: string; name: string; loadType?: LibraryEntry["loadType"]; loadBasis?: LibraryEntry["loadBasis"] }) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const query = q.trim().toLowerCase();
+  const matches = useMemo(() => {
+    if (!query) return library.filter((e) => e.sessions > 0 && !inSession.has(e.id)).slice(0, 6);
+    const words = query.split(/\s+/);
+    return library.filter((e) => words.every((w) => e.name.toLowerCase().includes(w))).slice(0, 8);
+  }, [library, inSession, query]);
+  const exact = library.some((e) => e.name.toLowerCase() === query);
+  const when = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+  if (!open) {
+    return (
+      <button onClick={() => setOpen(true)} className="label !text-faint hover:!text-accent cursor-pointer mt-5 block">
+        + Add a lift
+      </button>
+    );
+  }
+  return (
+    <div className="mt-5 border border-line-strong p-3">
+      <div className="flex items-center justify-between">
+        <span className="label">Add a lift · today only</span>
+        <button onClick={() => { setOpen(false); setQ(""); }} className="label !text-faint hover:!text-muted cursor-pointer">
+          Close
+        </button>
+      </div>
+      <input
+        autoFocus
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Search, or name a new lift"
+        className={`${inputClass} !py-2 !px-2.5 !text-[14px] mt-2`}
+      />
+      <div className="mt-2 space-y-1.5">
+        {matches.map((e) => (
+          <button
+            key={e.id}
+            onClick={() => { onAdd({ id: e.id, name: e.name, loadType: e.loadType, loadBasis: e.loadBasis }); setOpen(false); setQ(""); }}
+            className="w-full text-left border border-line bg-surface px-2.5 py-2 cursor-pointer hover:border-accent"
+          >
+            <div className="display text-[15px] text-ink">{e.name}</div>
+            <div className="text-[12px] text-muted">
+              {inSession.has(e.id) ? "In this session · go to it" : e.lastDate ? `${e.lastSet ?? "Logged"} · ${when(e.lastDate)}` : "Not logged yet"}
+            </div>
+          </button>
+        ))}
+        {query && !exact && (
+          <button
+            onClick={() => { onAdd({ name: q.trim() }); setOpen(false); setQ(""); }}
+            className="w-full text-left border border-dashed border-line-strong px-2.5 py-2 cursor-pointer hover:border-accent"
+          >
+            <div className="display text-[15px] text-accent">+ {q.trim()}</div>
+            <div className="text-[12px] text-muted">New lift. Weight and reps are yours to enter.</div>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ─── Guided session ───────────────────────────────────────────────────────────
 
 export default function SessionLogger({
@@ -471,8 +550,53 @@ export default function SessionLogger({
         ...(r.loadBasis ? { loadBasis: r.loadBasis } : {}),
       };
     }
-    return session.exercises.map((e) => subs[e.id] ?? e);
+    // Lifts she added that the plan didn't have, in the order she added them.
+    const added: Exercise[] = Object.entries(log.exercises ?? {})
+      .filter(([id, r]) => r.added && !session.exercises.some((e) => e.id === id))
+      .sort(([, a], [, b]) => (a.position ?? 0) - (b.position ?? 0))
+      .map(([id, r]) => ({
+        id,
+        name: r.name,
+        sets: 2,
+        reps: "",
+        target: "your call",
+        rest: "90–120 sec",
+        tier: "B" as const,
+        loadType: r.loadType ?? "external",
+        weighted: (r.loadType ?? "external") === "external",
+        ...(r.loadBasis ? { loadBasis: r.loadBasis } : {}),
+      }));
+    return [...session.exercises.map((e) => subs[e.id] ?? e), ...added];
   }, [log.exercises, session.exercises]);
+
+  // Every lift on record or in any plan, for adding one to this session.
+  const library = useMemo(() => buildLibrary({ logs, sessions, rotation: planConfig.sequence }), [logs, sessions, planConfig.sequence]);
+  const addLift = (pick: { id?: string; name: string; loadType?: ExerciseRecord["loadType"]; loadBasis?: ExerciseRecord["loadBasis"] }) => {
+    const name = pick.name.trim();
+    if (!name) return;
+    const known = pick.id ? library.find((e) => e.id === pick.id) : library.find((e) => e.name.toLowerCase() === name.toLowerCase());
+    let id = known?.id ?? pick.id;
+    if (!id) {
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 24) || "lift";
+      const taken = new Set([...library.map((e) => e.id), ...Object.keys(log.exercises ?? {})]);
+      id = `x_${slug}`;
+      for (let n = 2; taken.has(id); n++) id = `x_${slug}_${n}`;
+    }
+    const at = exercises.findIndex((e) => e.id === id);
+    if (at >= 0 && !log.exercises?.[id]?.skipped) {
+      setStage({ name: "exercise", idx: at });
+      return;
+    }
+    setRec(id, {
+      name: known?.name ?? name,
+      added: true,
+      skipped: false,
+      position: Date.now(),
+      loadType: known?.loadType ?? pick.loadType ?? "external",
+      ...((known?.loadBasis ?? pick.loadBasis) ? { loadBasis: known?.loadBasis ?? pick.loadBasis } : {}),
+    });
+    setStage({ name: "exercise", idx: exercises.length });
+  };
   /** Rows for an exercise: the plan's sets (doubled for "each side"), plus any
    *  repeated sets she added. */
   const rowCount = (ex: Exercise) => {
@@ -503,6 +627,10 @@ export default function SessionLogger({
   // Rows she changed herself. The unticked-sets ask only counts these: the
   // app's own prefill (the plan, last time's load) is never a set she did.
   const [touched, setTouched] = useState<Record<string, boolean>>({});
+  // What the app suggests for each set (the plan, last time's load), shown
+  // greyed in the empty boxes. Kept apart from her entries: on 2026-11-18 she
+  // read the prefilled numbers as the only weights she could log.
+  const [hints, setHints] = useState<Record<string, SetEntry>>({});
   const [restEndsAt, setRestEndsAt] = useState<number | null>(null);
   /** The prescribed rest range shown on the timer, e.g. "2–3 min". */
   const [restLabel, setRestLabel] = useState<string | null>(null);
@@ -537,6 +665,7 @@ export default function SessionLogger({
       setLog(d.log);
       setDoneSets(d.doneSets ?? {});
       setTouched(d.touched ?? {});
+      setHints(d.hints ?? {});
       setStage(d.stage as Stage);
       if (d.startedAt) startedAtRef.current = d.startedAt;
       if (d.restEndsAt && d.restEndsAt > Date.now()) {
@@ -557,12 +686,13 @@ export default function SessionLogger({
         log,
         doneSets,
         touched,
+        hints,
         startedAt: startedAtRef.current,
         restEndsAt,
         restLabel,
       });
     }
-  }, [stage, log, doneSets, touched, sessionKey, mode, restEndsAt, restLabel]);
+  }, [stage, log, doneSets, touched, hints, sessionKey, mode, restEndsAt, restLabel]);
 
   // Voice cues (built-in speech), remembered across sessions.
   const [voiceOn, setVoiceOn] = useState(false);
@@ -609,7 +739,9 @@ export default function SessionLogger({
   // does not become the suggestion for a high-rep day, and a yellow morning
   // trims what's offered. See lib/prescribe.ts.
   const begin = () => {
-    setLog((l) => {
+    const l = log;
+    const newHints: Record<string, SetEntry> = { ...hints };
+    {
       const next: Record<string, SetEntry> = { ...l.sets };
       const records = { ...(l.exercises ?? {}) };
       for (const ex of exercises) {
@@ -671,7 +803,18 @@ export default function SessionLogger({
             ...(ex.holdSec ? { holdSec: ex.holdSec } : {}),
             ...(ex.band ? { band: ex.band } : {}),
           };
-          if (shaped.reps || shaped.weight || shaped.duration || shaped.holdSec) next[key] = shaped;
+          // The numbers are suggestions, shown greyed; only the shape of the
+          // set (side, hold, band) goes into her entry.
+          const { reps, weight, assistWeight, duration, unit, ...shape } = shaped;
+          const hint: SetEntry = {
+            ...(reps ? { reps } : {}),
+            ...(weight ? { weight } : {}),
+            ...(assistWeight ? { assistWeight } : {}),
+            ...(duration ? { duration } : {}),
+            ...(unit ? { unit } : {}),
+          };
+          if (Object.keys(hint).length) newHints[key] = hint;
+          if (shape.side || shape.holdSec || shape.band) next[key] = { ...(l.sets[key] ?? {}), ...shape };
         }
         // Equipment defaults to what she used last time for this lift, so
         // comparisons line up without retyping it every session.
@@ -689,13 +832,14 @@ export default function SessionLogger({
       for (const ex of exercises) {
         if (ex.variants?.length && !variants[ex.id]) variants[ex.id] = ex.variants[0].key;
       }
-      return {
+      setLog({
         ...l,
         sets: next,
         exercises: records,
         ...(Object.keys(variants).length ? { variants } : {}),
-      };
-    });
+      });
+    }
+    setHints(newHints);
     startedAtRef.current = Date.now();
     setStage({ name: "exercise", idx: 0 });
     setShowNote(false);
@@ -724,6 +868,14 @@ export default function SessionLogger({
     return (loadType === "external" && ex.weighted !== false && !ex.timed) || loadType === "assistance";
   };
   const completeSet = (key: string, isLastSetOfExercise: boolean, rest?: string) => {
+    // Ticking a set she didn't type into takes the suggested numbers.
+    const hint = hints[key];
+    if (!doneSets[key] && hint) {
+      const entry = log.sets[key] ?? {};
+      const own = Object.fromEntries(Object.entries(entry).filter(([, v]) => v != null && v !== ""));
+      const missing = Object.fromEntries(Object.entries(hint).filter(([f]) => !(f in own)));
+      if (["reps", "weight", "assistWeight", "duration"].some((f) => f in missing)) setEntry(key, { ...missing, ...own });
+    }
     // The last working set just went in: ask reps-left while it's fresh.
     if (!doneSets[key] && isLastSetOfExercise && /_s\d+$/.test(key)) {
       const id = key.replace(/_s\d+$/, "");
@@ -791,6 +943,12 @@ export default function SessionLogger({
       const at = session.exercises.findIndex((e) => e.id === r.substitutedFor!.id);
       records[id] = { ...r, position: at + 0.5, planned: null };
     }
+    // Added lifts go after the plan's, in the order she added them.
+    exercises
+      .filter((ex) => log.exercises?.[ex.id]?.added && !session.exercises.some((e) => e.id === ex.id))
+      .forEach((ex, n) => {
+        records[ex.id] = { ...log.exercises![ex.id], position: session.exercises.length + n, planned: null };
+      });
     const payload: SessionLogData = {
       ...log,
       sets: performedSets,
@@ -1050,6 +1208,7 @@ export default function SessionLogger({
     const basis = rec?.loadBasis ?? ex.loadBasis ?? null;
     const skipped = !!rec?.skipped;
     const swappedFrom = rec?.substitutedFor ?? null;
+    const added = !!rec?.added && !session.exercises.some((e) => e.id === ex.id);
     const planned = session.exercises.find((e) => e.id === (swappedFrom?.id ?? ex.id)) ?? ex;
     const rows = rowCount(ex);
     const unit = (Object.entries(log.sets).find(([k]) => k.startsWith(`${ex.id}_s`))?.[1]?.unit ?? "lb") as "lb" | "kg";
@@ -1219,7 +1378,22 @@ export default function SessionLogger({
             </button>
           </div>
         )}
+        {added && (
+          <div className="label !text-hold mt-1.5">
+            Added · not in the plan · today only{" "}
+            <button
+              onClick={() => {
+                dropRec(ex.id);
+                goTo(idx - 1);
+              }}
+              className="!text-faint hover:!text-muted cursor-pointer underline"
+            >
+              remove
+            </button>
+          </div>
+        )}
         {/* PLANNED — the plan's dose, kept apart from what she does below. */}
+        {!added && (
         <div className="flex items-center gap-3 mt-2.5 flex-wrap">
           <span className="label !text-faint">Planned</span>
           <span className="label !text-muted">
@@ -1230,6 +1404,7 @@ export default function SessionLogger({
             <span className="display text-[10px] tracking-[0.1em] border border-hold text-hold px-1.5 py-0.5">Trial range</span>
           )}
         </div>
+        )}
         {ex.trial && !swappedFrom && !overrides[ex.id] && !skipped && (
           <div className="text-[12px] text-muted leading-snug mt-2">
             First-session trial, not a limit. After the warm-up: 5+ clean reps left and comfortable → go up a little;
@@ -1469,7 +1644,7 @@ export default function SessionLogger({
                       <div className="flex-1">
                         <input
                           type="text"
-                          placeholder="45 sec"
+                          placeholder={hints[key]?.duration ?? "45 sec"}
                           value={entry.duration ?? ""}
                           onChange={(e) => setEntry(key, { ...entry, duration: e.target.value })}
                           className={`${inputClass} stat-num !text-[20px] text-center`}
@@ -1482,6 +1657,7 @@ export default function SessionLogger({
                         onChange={(v) => setEntry(key, { ...entry, reps: v })}
                         step={1}
                         label="Reps"
+                        hint={hints[key]?.reps}
                       />
                     )}
                     {isAssisted && (
@@ -1490,6 +1666,7 @@ export default function SessionLogger({
                         onChange={(v) => setEntry(key, { ...entry, assistWeight: v })}
                         step={5}
                         label={`Assist ${unit}`}
+                        hint={hints[key]?.assistWeight}
                       />
                     )}
                     {weighted && (
@@ -1498,6 +1675,7 @@ export default function SessionLogger({
                         onChange={(v) => setEntry(key, { ...entry, weight: v, unit })}
                         step={unit === "kg" ? 2.5 : 5}
                         label={`${unit}${basis === "per_hand" ? " / hand" : ""}`}
+                        hint={hints[key]?.weight}
                       />
                     )}
                     {(isBand || ex.holdSec) && (
@@ -1571,7 +1749,7 @@ export default function SessionLogger({
         )}
 
         {/* Skip or swap — for today only; the plan is untouched. */}
-        {!isInfoOnly && !skipped && !swappedFrom && (
+        {!isInfoOnly && !skipped && !swappedFrom && !added && (
           <SkipOrSwap
             ex={ex}
             onSkip={(reason) => {
@@ -1594,6 +1772,8 @@ export default function SessionLogger({
             }}
           />
         )}
+
+        <AddLift library={library} inSession={new Set(exercises.map((e) => e.id))} onAdd={addLift} />
 
         {/* Sets filled in but never ticked: only ticked sets are saved, so ask
             before they silently drop out. */}
@@ -1734,6 +1914,7 @@ export default function SessionLogger({
           <br />
           home
         </h2>
+        <AddLift library={library} inSession={new Set(exercises.map((e) => e.id))} onAdd={addLift} />
 
         {session.cooldown.length > 0 && (
         <div className="mt-6 border border-line p-3.5">

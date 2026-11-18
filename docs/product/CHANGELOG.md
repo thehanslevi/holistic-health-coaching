@@ -3,6 +3,32 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-18 · v6.16 — Logger: add any lift; weights are yours to type (BUILT, not deployed)
+
+Hannah: "I don't like that the lifts only have pre-existing weight ranges and
+I can't input anything manually; what if I lift something that's not in the
+options displayed on the screen?" She picked "A with B's hint" from three
+mocked directions.
+
+- **Add a lift (src/components/train/SessionLogger.tsx):** "+ Add a lift" on
+  every exercise screen and on the finish screen. Search her library (every
+  lift on record or in any plan, with its last set and date) or name a new
+  one. A library lift keeps its id, so its history and last numbers come with
+  it; a new one gets an `x_` id. Today only; the plan is untouched. Shown as
+  "Added · not in the plan · today only" with remove.
+- **Weights are hers to type:** the numbers the app suggests (the plan, last
+  time's load) now sit greyed in empty boxes instead of filling them. Typing
+  replaces them; +/- start from them; ticking a set she didn't type into takes
+  them. Side, hold and band still fill as before.
+- **Records:** an added lift saves with `added: true`, after the plan's lifts.
+  History, the CSV and the coach's text show it; the coach reads "added by
+  her, not in the plan".
+- **Checks:** 208 tests pass (new: an added lift in history, coach text and
+  export). Tried in the browser pane with every write to the API blocked:
+  greyed hints (DB bench 25, pulldown 70, leg curl 55, hip thrust 60), a tick
+  taking the hint, leg extension added with its Sep 8 numbers, a new "Goblet
+  squat". No log written (checked in the database); test draft cleared.
+
 ## 2026-11-17 · v6.15 — Save: time limit, one retry, no duplicate; voice reads spelled-out numbers (LIVE)
 
 Hannah: her Full Body A on Nov 16 "seemed to be stuck in the logging

@@ -94,6 +94,7 @@ function formatSessionLog(data: SessionLogData, sessions: ProgramSessions = SESS
       ex.variantName ? `version done: ${ex.variantName}` : null,
       ex.record?.equipment ? `on: ${ex.record.equipment}` : null,
       ex.substitutedFor ? `in place of ${ex.substitutedFor.name}` : null,
+      ex.added ? "added by her, not in the plan" : null,
     ].filter(Boolean);
     const head = `${ex.name}${tags.length ? ` [${tags.join("; ")}]` : ""}`;
     if (ex.skipped) {

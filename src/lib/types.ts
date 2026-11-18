@@ -50,6 +50,8 @@ export type ExerciseRecord = {
   skipReason?: string;
   /** Done in place of a planned exercise. The template is untouched. */
   substitutedFor?: { id: string; name: string };
+  /** A lift she added to the session that the plan didn't have. */
+  added?: boolean;
   /** Clean reps left in reserve on the last working set (5 = "5+"; -1 = form
    *  broke). Absent = not recorded — never read as a number. */
   rir?: number | null;

@@ -1,4 +1,4 @@
-import type { SessionLogData, SessionMode } from "@/lib/types";
+import type { SessionLogData, SessionMode, SetEntry } from "@/lib/types";
 
 // In-progress guided session, kept in localStorage so backgrounding the PWA
 // (which iOS may reload from scratch) doesn't wipe already-logged sets. Cleared
@@ -20,6 +20,8 @@ export type SessionDraft = {
   doneSets: Record<string, boolean>;
   /** Set rows she changed herself (as opposed to the app's prefill). */
   touched?: Record<string, boolean>;
+  /** The suggested numbers shown greyed in each empty set (not her entries). */
+  hints?: Record<string, SetEntry>;
   /** When Begin was pressed, so the auto-filled duration survives a reload. */
   startedAt?: number | null;
   /** A rest countdown that was still running when the page went away. */

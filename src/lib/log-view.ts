@@ -42,6 +42,8 @@ export type ExerciseView = {
   skipped: boolean;
   skipReason?: string;
   substitutedFor?: { id: string; name: string };
+  /** Added by her; not in the plan that day. */
+  added?: boolean;
   /** Which version of the drill, by name, when the exercise offers versions. */
   variantName?: string;
 };
@@ -259,6 +261,7 @@ export function sessionView(data: SessionLogData, sessions: ProgramSessions = SE
       skipped: !!rec?.skipped,
       skipReason: rec?.skipReason,
       substitutedFor: rec?.substitutedFor,
+      ...(rec?.added ? { added: true } : {}),
       variantName,
       sortKey,
     });

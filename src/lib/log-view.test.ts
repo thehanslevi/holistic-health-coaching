@@ -117,3 +117,41 @@ test("legacy 0→0 knee is 'not recorded', a real v2 zero is zero, and v2 blanks
   assert.deepEqual(kneeScores({ kneeStart: null, kneeEnd: null, schemaVersion: 2 }), { start: null, end: null, legacyDefault: false });
   assert.match(formatLogAsText(row(oldU1)), /Knee: not recorded/);
 });
+
+// A lift she added that the plan didn't have (Add a lift, Nov 2026): it shows
+// after the plan's lifts, under her name for it, and the coach is told it was hers.
+test("an added lift reads in history, the coach's text and the export", () => {
+  const data: SessionLogData = {
+    date: "2026-11-20",
+    sessionKey: "B",
+    kneeStart: null,
+    kneeEnd: null,
+    bikeMin: 0,
+    ptDone: false,
+    exerciseTherapyDone: false,
+    cooldownCount: 0,
+    cooldownTotal: 0,
+    notes: "",
+    sessionRPE: null,
+    lastSetRIR: null,
+    schemaVersion: 2,
+    sets: {
+      l1_leg_press_s0: { reps: "10", weight: "165" },
+      x_goblet_squat_s0: { reps: "10", weight: "35" },
+      x_goblet_squat_s1: { reps: "8", weight: "35" },
+    },
+    exercises: {
+      l1_leg_press: { name: "Bilateral Leg Press", position: 2 },
+      x_goblet_squat: { name: "Goblet Squat", added: true, position: 8, planned: null, loadType: "external" },
+    },
+  };
+  const view = sessionView(data, resolveProgram(null));
+  const names = view.exercises.map((e) => e.name);
+  assert.deepEqual(names.slice(-1), ["Goblet Squat"]);
+  const goblet = view.exercises.find((e) => e.name === "Goblet Squat")!;
+  assert.equal(goblet.added, true);
+  assert.deepEqual(goblet.sets.map((s) => s.text), ["10 reps × 35 lb", "8 reps × 35 lb"]);
+  const row = { id: "r1", logged_at: "2026-11-20", created_at: "2026-11-20T20:00:00Z", kind: "session", session_key: "B", data } as unknown as LogRow;
+  assert.match(formatLogAsText(row), /Goblet Squat \[added by her, not in the plan\]/);
+  assert.match(logsToCSV([row]), /Goblet Squat/);
+});
