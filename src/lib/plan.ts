@@ -52,6 +52,22 @@ export type LadderStep = {
   change: LadderChange;
 };
 
+/**
+ * The athlete's week beyond strength: how many runs, rides and swims, the long
+ * ride, rest days and total hours. Strength stays in `schedule.strengthPerWeek`.
+ * null = no weekly structure set (every plan before Nov 18, 2026).
+ */
+export type WeekTargets = {
+  runs: number;
+  bike: number;
+  /** Minutes that make one of the rides the long one. */
+  longBikeMin: number;
+  swim: [number, number];
+  restDays: number;
+  /** Total training hours in a full week, [low, high]. */
+  hours: [number, number];
+};
+
 export type PlanConfig = {
   version: 1;
   /** The full gym workout. */
@@ -68,6 +84,8 @@ export type PlanConfig = {
   shortCoreOnly: boolean;
   /** Plain-language rules of the plan, shown with it and given to the coach. */
   notes: string[];
+  /** The week beyond strength, as she set it. */
+  week?: WeekTargets | null;
   schedule: {
     /** Weekly floor: strength sessions per Mon–Sun week. Full, short and home
      *  each count once. */
@@ -216,6 +234,29 @@ export function legacyPlanConfig(): PlanConfig {
 /** Read a stored config, filling anything missing from the default. Never
  *  throws: a malformed config must not take Today down. Plans from before
  *  Phase 5 with no stored config read as the rules they actually ran on. */
+function pair(v: unknown, lo: number, hi: number): [number, number] | null {
+  if (!Array.isArray(v) || v.length !== 2 || !v.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  const a = Math.max(lo, Math.min(...(v as number[])));
+  const b = Math.min(hi, Math.max(...(v as number[])));
+  return a <= b ? [a, b] : null;
+}
+
+export function weekTargetsOf(raw: unknown): WeekTargets | null {
+  if (!raw || typeof raw !== "object") return null;
+  const w = raw as Partial<WeekTargets>;
+  const swim = pair(w.swim, 0, 7);
+  const hours = pair(w.hours, 0, 40);
+  if (!swim || !hours) return null;
+  return {
+    runs: num(w.runs, 0, 0, 7),
+    bike: num(w.bike, 0, 0, 7),
+    longBikeMin: num(w.longBikeMin, 90, 0, 600),
+    swim,
+    restDays: num(w.restDays, 1, 0, 7),
+    hours,
+  };
+}
+
 export function planConfigOf(raw: unknown, phaseNumber?: number | null): PlanConfig {
   const d = !raw && phaseNumber != null && phaseNumber < 5 ? legacyPlanConfig() : defaultPlanConfig();
   if (!raw || typeof raw !== "object") return d;
@@ -231,6 +272,7 @@ export function planConfigOf(raw: unknown, phaseNumber?: number | null): PlanCon
     sequence: Array.isArray(r.sequence) && r.sequence.filter(isKey).length ? r.sequence.filter(isKey) : isKey(r.fullSession) ? [r.fullSession] : d.sequence,
     shortCoreOnly: typeof r.shortCoreOnly === "boolean" ? r.shortCoreOnly : d.shortCoreOnly,
     notes: Array.isArray(r.notes) ? r.notes.filter((n): n is string => typeof n === "string" && !!n.trim()) : d.notes,
+    ...(weekTargetsOf(r.week) ? { week: weekTargetsOf(r.week) } : {}),
     schedule: {
       strengthPerWeek: num(sch.strengthPerWeek, d.schedule.strengthPerWeek, 0, 7),
       minHoursBetween: num(sch.minHoursBetween, d.schedule.minHoursBetween, 0, 168),

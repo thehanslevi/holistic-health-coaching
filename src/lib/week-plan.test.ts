@@ -467,3 +467,21 @@ test("\"flat ground\" is plain words, not slang", () => {
   days[2] = { ...days[2], detail: "60 minutes at effort 3 on flat ground." };
   assert.deepEqual(rules(draft(days)), []);
 });
+
+// ─── Her week (2026-11-18, "use your draft") ──────────────────────────────────
+
+test("a full week matches the structure she set", () => {
+  const week = { runs: 3, bike: 2, longBikeMin: 90, swim: [1, 2] as [number, number], restDays: 1, hours: [7, 9] as [number, number] };
+  const withWeek: CheckContext = { ...ctx, from: "2026-11-23", to: "2026-11-29", lastStrengthDate: "2026-11-20", strengthPerWeek: 3, week };
+  const run = (date: string, min: number): PlannedDay => ({ date, discipline: "run", title: "Easy run", key: true, minutes: min, purpose: "Time on feet.", detail: `${min} min at RPE 4.` });
+  const act = (date: string, activity: string, min: number): PlannedDay => ({ date, discipline: "activity", activity, title: activity, key: false, minutes: min, purpose: "Aerobic base.", detail: `${min} min at RPE 3.` });
+  const s = (date: string) => ({ ...strength(date, [lift({ why: undefined })]), minutes: 60 });
+  const good7 = [
+    { ...s("2026-11-23"), lifts: [lift()] }, run("2026-11-24", 30), s("2026-11-25"), { ...act("2026-11-26", "Swim", 45) },
+    s("2026-11-27"), act("2026-11-28", "Zone 2 bike", 120), run("2026-11-29", 30),
+  ];
+  // 3 strength, 2 runs: one run short; and no rest day, one ride.
+  const problems = checkWeek(draft(good7), withWeek).filter((p) => p.rule === "week");
+  assert.equal(problems.length, 1);
+  assert.match(problems[0].message, /2 runs \(3\), 1 rides \(2\), 0 rest days \(1\)/);
+});

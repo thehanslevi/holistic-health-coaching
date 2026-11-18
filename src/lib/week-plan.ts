@@ -155,7 +155,27 @@ export type CheckContext = {
   /** Most working sets any lift has in the current plan. */
   maxSets: number;
   today: string;
+  /** Her week beyond strength (runs, rides, swims, rest, hours); null = none set. */
+  week?: WeekShape | null;
 };
+
+/** Mirrors WeekTargets in plan.ts (kept structural so this file stays pure). */
+export type WeekShape = {
+  runs: number;
+  bike: number;
+  longBikeMin: number;
+  swim: [number, number];
+  restDays: number;
+  hours: [number, number];
+};
+
+const BIKE = /\bbike\b|\bspin\b|\bcycl/i;
+const SWIM = /\bswim/i;
+
+export function weekShapeText(w: WeekShape, strengthPerWeek: number): string {
+  const swim = w.swim[0] === w.swim[1] ? `${w.swim[0]}` : `${w.swim[0]} to ${w.swim[1]}`;
+  return `${strengthPerWeek} strength sessions, ${w.runs} runs, ${w.bike} rides (one of them ${w.longBikeMin} minutes or more), ${swim} swim${w.swim[1] === 1 ? "" : "s"}, ${w.restDays} rest day${w.restDays === 1 ? "" : "s"}, ${w.hours[0]} to ${w.hours[1]} hours in all`;
+}
 
 /** Weeks away from a lift after which it comes back easier than she left it. */
 export const GAP_DAYS = 42;
@@ -619,6 +639,32 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
     add("weekly", `The week of ${wk} has ${dates.length} strength sessions (${dates.join(", ")}${dates.some((d) => d < ctx.from) ? ", counting what she's logged" : ""}). Her plan has ${ctx.strengthPerWeek} a week.`);
   }
 
+  // Her week, in the weeks the days cover in full (2026-11-18: "use your draft").
+  if (ctx.week) {
+    const w = ctx.week;
+    const byWeek = new Map<string, PlannedDay[]>();
+    for (const d of days) byWeek.set(mondayOfISO(d.date), [...(byWeek.get(mondayOfISO(d.date)) ?? []), d]);
+    for (const [wk, list] of byWeek) {
+      if (list.length < 7) continue;
+      const strengthN = list.filter((d) => d.discipline === "strength").length;
+      const runs = list.filter((d) => d.discipline === "run");
+      const rides = list.filter((d) => d.discipline === "activity" && BIKE.test(`${d.activity ?? ""} ${d.title}`));
+      const swims = list.filter((d) => d.discipline === "activity" && SWIM.test(`${d.activity ?? ""} ${d.title}`));
+      const rests = list.filter((d) => d.discipline === "rest").length;
+      const minutes = list.reduce((m, d) => m + (d.discipline === "rest" ? 0 : (d.minutes ?? 0)), 0);
+      const short: string[] = [];
+      if (strengthN !== ctx.strengthPerWeek) short.push(`${strengthN} strength (her week has ${ctx.strengthPerWeek})`);
+      if (runs.length !== w.runs) short.push(`${runs.length} runs (${w.runs})`);
+      if (rides.length < w.bike) short.push(`${rides.length} rides (${w.bike})`);
+      else if (w.longBikeMin > 0 && !rides.some((d) => (d.minutes ?? 0) >= w.longBikeMin)) short.push(`no ride of ${w.longBikeMin} minutes or more`);
+      if (swims.length < w.swim[0] || swims.length > w.swim[1]) short.push(`${swims.length} swims (${w.swim[0]}–${w.swim[1]})`);
+      if (rests !== w.restDays) short.push(`${rests} rest days (${w.restDays})`);
+      const hours = Math.round((minutes / 60) * 10) / 10;
+      if (hours < w.hours[0] || hours > w.hours[1]) short.push(`${hours} hours (${w.hours[0]}–${w.hours[1]})`);
+      if (short.length) add("week", `The week of ${wk} doesn't match her week: ${short.join(", ")}.`);
+    }
+  }
+
   // Aerobic work that isn't running, in every week the days mostly cover.
   const fullWeeks = new Map<string, number>();
   for (const d of days) fullWeeks.set(mondayOfISO(d.date), (fullWeeks.get(mondayOfISO(d.date)) ?? 0) + 1);
@@ -847,6 +893,7 @@ export function weekPrompt(input: {
   stairsOk: boolean;
   strengthPerWeek: number;
   exposures: number;
+  week?: WeekShape | null;
 }): string {
   return [
     `Design her next training block, then write her days for ${input.from} through ${input.to}. Today is ${input.today}. What you write is what she will see each day, in place of the fixed rotation.`,
@@ -874,7 +921,9 @@ export function weekPrompt(input: {
     "",
     "STEP 2. The days (submit_week), once the block is accepted.",
     `- One entry for every date from ${input.from} to ${input.to}: strength, run, activity, or rest. An activity day names one of her activities.`,
-    `- ${input.strengthPerWeek} strength sessions per Monday–Sunday week, counting what she has already logged this week.`,
+    input.week
+      ? `- Her week, set by her: ${weekShapeText(input.week, input.strengthPerWeek)}. Every full Monday–Sunday week matches it; a part week counts what she has already logged. Restarting means short, easy sessions inside this structure, not fewer of them.`
+      : `- ${input.strengthPerWeek} strength sessions per Monday–Sunday week, counting what she has already logged this week.`,
     "- Every run and every aerobic activity day says how hard, as an effort out of 10. \"Easy\" alone is not a target. Runs are given in minutes. Don't set a heart-rate number: her zones aren't on record, and a made-up ceiling (150) was far too low for her. You may cite her own averages from the record as a reference.",
     "- She is an athlete training to become a better one, the way Purple Patch trained her. An easy day is a real aerobic session at low effort, 45 to 90 minutes. There is one full rest day a week; every other day carries training. Recovery means low effort, not low volume.",
     "- Her sheet's joint issues are the left knee and the right posterior tibial tendon (related to the knee and to her very flat feet). Plan around both: calf and arch work belongs, and impact and running volume rise with both in mind.",

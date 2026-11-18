@@ -130,6 +130,7 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
     maxSets: Math.max(1, ...config.sequence.flatMap((k) => sessions[k].exercises.map((e) => e.sets))),
     today,
     careRoutines: Object.fromEntries(routines.map((r) => [r.name, r.items])),
+    week: config.week ?? null,
   };
 
   let block: BlockDraft | null = null;
@@ -201,6 +202,7 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
       stairsOk: ctx.stairsOk,
       strengthPerWeek: ctx.strengthPerWeek,
       exposures: ctx.exposures,
+      week: ctx.week,
     }),
     extraContext: [
       holdsText(input.holds),
