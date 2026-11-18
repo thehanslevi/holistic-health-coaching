@@ -27,6 +27,11 @@ Decisions that shape the product, with the reason. Newest first.
 - **Nothing on nutrition**, "at least for now".
 - **Her activities, in her words:** yoga, dance, rowing, climbing, hiking,
   walking, swimming, Tabata, CrossFit, cycling. Built from first.
+- **Where four of them sit in her week** (her answers, picked from options
+  Claude drafted): dance counts as an aerobic session (in a week she dances,
+  it takes a ride's or a swim's place). Climbing counts as a strength session,
+  and so does CrossFit (a climb or a class takes one of the three). Tabata is
+  its own hard session, on top of the week, kept away from runs and leg days.
 - **Ankle work and knee PT have a home** (the care shelf), placed on days
   where they do a job; offered, never policed.
 - **Her log is what she did.** A lift with no sets wasn't done that day. The
