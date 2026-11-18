@@ -66,6 +66,20 @@ export type WeekTargets = {
   restDays: number;
   /** Total training hours in a full week, [low, high]. */
   hours: [number, number];
+  /** Activities that stand in for a session of the week, by name from her
+   *  activities (2026-11-18, her answers): a climb or a CrossFit class takes a
+   *  strength session's place, dance takes a ride's or a swim's place, and
+   *  Tabata is its own session on top of the week. Absent = none. */
+  countsAs?: WeekCountsAs;
+};
+
+export type WeekCountsAs = {
+  /** Takes one of the week's strength sessions. */
+  strength: string[];
+  /** Takes a ride's or a swim's place. */
+  rideOrSwim: string[];
+  /** Its own session on top of the week: not counted, not in the hours. */
+  onTop: string[];
 };
 
 export type PlanConfig = {
@@ -247,6 +261,7 @@ export function weekTargetsOf(raw: unknown): WeekTargets | null {
   const swim = pair(w.swim, 0, 7);
   const hours = pair(w.hours, 0, 40);
   if (!swim || !hours) return null;
+  const countsAs = countsAsOf(w.countsAs);
   return {
     runs: num(w.runs, 0, 0, 7),
     bike: num(w.bike, 0, 0, 7),
@@ -254,7 +269,40 @@ export function weekTargetsOf(raw: unknown): WeekTargets | null {
     swim,
     restDays: num(w.restDays, 1, 0, 7),
     hours,
+    ...(countsAs ? { countsAs } : {}),
   };
+}
+
+function countsAsOf(raw: unknown): WeekCountsAs | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Partial<Record<keyof WeekCountsAs, unknown>>;
+  const names = (v: unknown) => (Array.isArray(v) ? v.filter((n): n is string => typeof n === "string" && !!n.trim()).map((n) => n.trim()) : []);
+  const out = { strength: names(r.strength), rideOrSwim: names(r.rideOrSwim), onTop: names(r.onTop) };
+  return out.strength.length || out.rideOrSwim.length || out.onTop.length ? out : null;
+}
+
+/** Her week in a line, for a diff or a label. */
+export function weekTargetsLine(w: WeekTargets | null | undefined): string {
+  if (!w) return "not set";
+  const swim = w.swim[0] === w.swim[1] ? `${w.swim[0]}` : `${w.swim[0]}–${w.swim[1]}`;
+  return `${w.runs} runs, ${w.bike} rides (one ${w.longBikeMin}+ min), ${swim} swims, ${w.restDays} rest, ${w.hours[0]}–${w.hours[1]} h`;
+}
+
+function weekDiff(b: WeekTargets | null | undefined, a: WeekTargets | null | undefined): string[] {
+  const out: string[] = [];
+  if (weekTargetsLine(b) !== weekTargetsLine(a)) out.push(`Week: ${weekTargetsLine(b)} → ${weekTargetsLine(a)}`);
+  const list = (v: string[] | undefined) => (v?.length ? v.join(", ") : "none");
+  const labels: [keyof WeekCountsAs, string][] = [
+    ["strength", "Counts as a strength session"],
+    ["rideOrSwim", "Counts as a ride or a swim"],
+    ["onTop", "On top of the week"],
+  ];
+  for (const [k, label] of labels) {
+    const x = list(b?.countsAs?.[k]);
+    const y = list(a?.countsAs?.[k]);
+    if (x !== y) out.push(`${label}: ${x} → ${y}`);
+  }
+  return out;
 }
 
 export function planConfigOf(raw: unknown, phaseNumber?: number | null): PlanConfig {
@@ -436,6 +484,7 @@ export function diffPlan(before: PlanDraft, after: PlanDraft): string[] {
     out.push(`Session length: ${b.schedule.targetMinutes?.join("–") ?? "estimate"} → ${a.schedule.targetMinutes?.join("–") ?? "estimate"} min`);
   if (b.progression.exposures !== a.progression.exposures) out.push(`Exposures at the top of the range before a step: ${b.progression.exposures} → ${a.progression.exposures}`);
   if (b.notes.join("\n") !== a.notes.join("\n")) out.push("Plan notes changed");
+  out.push(...weekDiff(b.week, a.week));
   if (b.progression.requireCheck !== a.progression.requireCheck)
     out.push(`Hold progression without the check: ${b.progression.requireCheck ? "yes" : "no"} → ${a.progression.requireCheck ? "yes" : "no"}`);
   if (b.progression.atDoseMin !== a.progression.atDoseMin)

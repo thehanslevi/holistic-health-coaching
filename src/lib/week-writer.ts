@@ -9,7 +9,7 @@ import { getActivePlanConfig, getResolvedProgram } from "@/lib/program-server";
 import { isStrengthLog } from "@/lib/schedule";
 import { supabase } from "@/lib/supabase";
 import { activityText, runsText, type WatchWorkout } from "@/lib/training-history";
-import { isSessionLog, type LogRow, type SessionLogData } from "@/lib/types";
+import { isSessionLog, isXtrainLog, type LogRow, type SessionLogData } from "@/lib/types";
 import {
   BLOCK_DRAFT_SCHEMA,
   WEEK_DRAFT_SCHEMA,
@@ -105,7 +105,13 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
     .filter((r) => isSessionLog(r) && rotation.has((r.data as SessionLogData).sessionKey) && sessionModeOf(r.data as SessionLogData) === "full" && (!since || r.logged_at >= since))
     .sort((a, b) => b.logged_at.localeCompare(a.logged_at) || b.created_at.localeCompare(a.created_at))[0];
   const stairs = latestFull ? ((latestFull.data as SessionLogData).stairsNextAm ?? null) : null;
-  const strengthDates = logs.filter(isStrengthLog).map((r) => r.logged_at).sort();
+  // A logged climb or CrossFit class counts as a strength session (her answer,
+  // in her week's settings), for the weekly count and for spacing.
+  const standIns = new Set((config.week?.countsAs?.strength ?? []).map((n) => n.trim().toLowerCase()));
+  const strengthDates = logs
+    .filter((r) => isStrengthLog(r) || (isXtrainLog(r) && standIns.has(String(r.data.modality ?? "").trim().toLowerCase())))
+    .map((r) => r.logged_at)
+    .sort();
   const lastStrength = strengthDates[strengthDates.length - 1] ?? null;
   const { routines } = careShelf();
 

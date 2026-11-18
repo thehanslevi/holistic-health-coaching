@@ -483,5 +483,97 @@ test("a full week matches the structure she set", () => {
   // 3 strength, 2 runs: one run short; and no rest day, one ride.
   const problems = checkWeek(draft(good7), withWeek).filter((p) => p.rule === "week");
   assert.equal(problems.length, 1);
-  assert.match(problems[0].message, /2 runs \(3\), 1 rides \(2\), 0 rest days \(1\)/);
+  assert.match(problems[0].message, /2 runs \(3\), 1 rides, 1 swims \(her week: 2 rides, 1–2 swims\), 0 rest days \(1\)/);
+});
+
+// Her week is 9–10 sessions over six training days (2026-11-18), so a date can
+// hold two entries. These build that week with the answers she gave on where
+// dance, climbing, Tabata and CrossFit sit.
+const herWeek = {
+  runs: 3,
+  bike: 2,
+  longBikeMin: 90,
+  swim: [1, 2] as [number, number],
+  restDays: 1,
+  hours: [7, 9] as [number, number],
+  countsAs: { strength: ["Climbing", "CrossFit"], rideOrSwim: ["Dance"], onTop: ["Tabata"] },
+};
+const weekCtx: CheckContext = {
+  ...ctx,
+  from: "2026-11-23",
+  to: "2026-11-29",
+  lastStrengthDate: "2026-11-20",
+  strengthPerWeek: 3,
+  week: herWeek,
+  activities: [...ctx.activities, "Climbing", "CrossFit", "Tabata"],
+  herActivities: [...ctx.herActivities, "Zone 2 bike", "Climbing", "CrossFit", "Tabata"],
+};
+const runOn = (date: string, min: number): PlannedDay => ({ date, discipline: "run", title: "Easy run", key: true, minutes: min, purpose: "Time on feet.", detail: `${min} min at effort 5/10.` });
+const doing = (date: string, activity: string, min: number): PlannedDay => ({ date, discipline: "activity", activity, title: activity, key: false, minutes: min, purpose: "Aerobic base.", detail: `${min} min at effort 4/10.` });
+const lifting = (date: string) => ({ ...strength(date, [lift({ why: undefined })]), minutes: 55 });
+// Mon A + swim, Tue run, Wed B + ride, Thu rest, Fri A + run, Sat long ride, Sun run: 7h 25m.
+const fullWeek = () => [
+  { ...lifting("2026-11-23"), lifts: [lift()] }, doing("2026-11-23", "Swim", 40),
+  runOn("2026-11-24", 30),
+  lifting("2026-11-25"), doing("2026-11-25", "Zone 2 bike", 50),
+  rest("2026-11-26"),
+  lifting("2026-11-27"), runOn("2026-11-27", 30),
+  doing("2026-11-28", "Zone 2 bike", 95),
+  runOn("2026-11-29", 35),
+];
+const weekRules = (days: PlannedDay[], c: CheckContext = weekCtx) => checkWeek(draft(days), c).map((p) => p.rule);
+
+test("two sessions on a day: her full week passes with doubles", () => {
+  const r = weekRules(fullWeek());
+  assert.ok(!r.includes("dates"), "every date is covered");
+  assert.ok(!r.includes("double"));
+  assert.ok(!r.includes("week"), checkWeek(draft(fullWeek()), weekCtx).filter((p) => p.rule === "week").map((p) => p.message).join(" | "));
+  assert.ok(!r.includes("rest"));
+});
+
+test("a missing date, three sessions on a day, two runs on a day, and rest beside training are sent back", () => {
+  const days = fullWeek();
+  assert.ok(weekRules(days.filter((d) => d.date !== "2026-11-24")).includes("dates"));
+  assert.ok(weekRules([...days.slice(0, 2), doing("2026-11-23", "Walk", 45), ...days.slice(2)]).includes("double"));
+  const twoRuns = [...days.slice(0, 3), runOn("2026-11-24", 30), ...days.slice(3)];
+  assert.match(checkWeek(draft(twoRuns), weekCtx).map((p) => p.message).join(" "), /two runs on one day/);
+  const restPlus = [...days.slice(0, 6), doing("2026-11-26", "Walk", 45), ...days.slice(6)];
+  assert.match(checkWeek(draft(restPlus), weekCtx).map((p) => p.message).join(" "), /a rest day is one entry, alone/);
+});
+
+test("entries out of date order are sent back", () => {
+  const days = fullWeek();
+  const swapped = [days[2], days[0], days[1], ...days.slice(3)];
+  assert.match(checkWeek(draft(swapped), weekCtx).find((p) => p.rule === "dates")?.message ?? "", /not in date order/);
+});
+
+test("a climb takes a strength session's place, with the spacing of one", () => {
+  const days = fullWeek();
+  // Wednesday's B becomes a climb: still three strength sessions.
+  const climb = days.map((d) => (d.date === "2026-11-25" && d.discipline === "strength" ? doing("2026-11-25", "Climbing", 90) : d));
+  assert.ok(!weekRules(climb).includes("week"));
+  // A climb the day after Monday's lift is too close.
+  const close = [...days.slice(0, 2), doing("2026-11-24", "Climbing", 60), ...days.slice(2)].filter((d) => !(d.date === "2026-11-24" && d.discipline === "run"));
+  assert.ok(weekRules(close).includes("spacing"));
+});
+
+test("dance takes a ride's or a swim's place", () => {
+  const days = fullWeek();
+  const dance = days.map((d) => (d.date === "2026-11-23" && d.discipline === "activity" ? doing("2026-11-23", "Dance", 60) : d));
+  assert.ok(!weekRules(dance).includes("week"), "dance fills the swim");
+  // Two dances can't make up for a missing long ride.
+  const noLong = days.map((d) => (d.date === "2026-11-28" ? doing("2026-11-28", "Dance", 95) : d));
+  assert.match(checkWeek(draft(noLong), weekCtx).find((p) => p.rule === "week")?.message ?? "", /no ride of 90 minutes or more/);
+  // Without her answers, dance doesn't count.
+  const noAnswers: CheckContext = { ...weekCtx, week: { ...herWeek, countsAs: undefined } };
+  assert.ok(weekRules(dance, noAnswers).includes("week"));
+});
+
+test("Tabata sits on top of her week: off run and strength days, not in her hours", () => {
+  const days = fullWeek();
+  const onRunDay = [...days.slice(0, 3), doing("2026-11-24", "Tabata", 20), ...days.slice(3)];
+  assert.ok(weekRules(onRunDay).includes("ontop"));
+  const onRideDay = [...days.slice(0, 8), doing("2026-11-28", "Tabata", 20), ...days.slice(8)];
+  assert.ok(!weekRules(onRideDay).includes("ontop"));
+  assert.ok(!weekRules(onRideDay).includes("week"), "Tabata isn't counted, and its minutes aren't in her hours");
 });

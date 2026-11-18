@@ -167,14 +167,49 @@ export type WeekShape = {
   swim: [number, number];
   restDays: number;
   hours: [number, number];
+  /** Mirrors WeekCountsAs in plan.ts. */
+  countsAs?: { strength: string[]; rideOrSwim: string[]; onTop: string[] };
 };
 
 const BIKE = /\bbike\b|\bspin\b|\bcycl/i;
 const SWIM = /\bswim/i;
 
+/** Most sessions one date may hold. Her week is 9–10 sessions over six
+ *  training days, so some days carry two (2026-11-18). */
+export const MAX_SESSIONS_PER_DAY = 2;
+
+const orList = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`);
+
 export function weekShapeText(w: WeekShape, strengthPerWeek: number): string {
   const swim = w.swim[0] === w.swim[1] ? `${w.swim[0]}` : `${w.swim[0]} to ${w.swim[1]}`;
-  return `${strengthPerWeek} strength sessions, ${w.runs} runs, ${w.bike} rides (one of them ${w.longBikeMin} minutes or more), ${swim} swim${w.swim[1] === 1 ? "" : "s"}, ${w.restDays} rest day${w.restDays === 1 ? "" : "s"}, ${w.hours[0]} to ${w.hours[1]} hours in all`;
+  const base = `${strengthPerWeek} strength sessions, ${w.runs} runs, ${w.bike} rides (one of them ${w.longBikeMin} minutes or more), ${swim} swim${w.swim[1] === 1 ? "" : "s"}, ${w.restDays} rest day${w.restDays === 1 ? "" : "s"}, ${w.hours[0]} to ${w.hours[1]} hours in all`;
+  const c = w.countsAs;
+  if (!c) return base;
+  const more = [
+    c.strength.length ? `${orList(c.strength)} can take one of the strength sessions (it counts as one, and the spacing applies to it)` : "",
+    c.rideOrSwim.length ? `${orList(c.rideOrSwim)} can take a ride's or a swim's place` : "",
+    c.onTop.length ? `${orList(c.onTop)} is its own hard session on top of the week (not counted, not in the hours), never on a day with a run or a strength session` : "",
+  ].filter(Boolean);
+  return more.length ? `${base}. Her answers on where her other activities sit: ${more.join("; ")}` : base;
+}
+
+/** What an entry counts as in her week. */
+export type SessionKind = "strength" | "run" | "ride" | "swim" | "rideOrSwim" | "onTop" | "rest" | "other";
+
+const named = (list: string[] | undefined, name: string) => !!name && (list ?? []).some((n) => n.trim().toLowerCase() === name);
+
+export function kindOf(d: Pick<PlannedDay, "discipline" | "activity" | "title">, countsAs?: WeekShape["countsAs"]): SessionKind {
+  if (d.discipline === "strength") return "strength";
+  if (d.discipline === "run") return "run";
+  if (d.discipline === "rest") return "rest";
+  const name = d.activity?.trim().toLowerCase() ?? "";
+  if (named(countsAs?.strength, name)) return "strength";
+  if (named(countsAs?.onTop, name)) return "onTop";
+  if (named(countsAs?.rideOrSwim, name)) return "rideOrSwim";
+  const text = `${d.activity ?? ""} ${d.title ?? ""}`;
+  if (BIKE.test(text)) return "ride";
+  if (SWIM.test(text)) return "swim";
+  return "other";
 }
 
 /** Weeks away from a lift after which it comes back easier than she left it. */
@@ -196,6 +231,16 @@ export function daysBetween(a: string, b: string): number {
 export function mondayOfISO(iso: string): string {
   const dow = new Date(`${iso}T00:00:00Z`).getUTCDay();
   return addDaysISO(iso, -((dow + 6) % 7));
+}
+
+/** The dates in `days`, grouped by the Monday of their week. */
+function groupDates(days: { date: string }[]): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const d of days) {
+    const wk = mondayOfISO(d.date);
+    out.set(wk, (out.get(wk) ?? new Set<string>()).add(d.date));
+  }
+  return out;
 }
 
 /** Highest load named in a target ("155–175 lb" → 175). Null for assistance,
@@ -444,12 +489,35 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
   const add = (rule: string, message: string) => out.push({ rule, message });
   const days = Array.isArray(draft?.days) ? draft.days : [];
 
-  // Every date, once, in order.
+  const countsAs = ctx.week?.countsAs;
+  const kind = (d: PlannedDay) => kindOf(d, countsAs);
+
+  // Every date at least once, in order. An entry is one session; a date can
+  // hold two (her week needs it), and a rest day is one entry alone.
   const span = daysBetween(ctx.from, ctx.to) + 1;
   const expected = Array.from({ length: span }, (_, i) => addDaysISO(ctx.from, i));
   const got = days.map((d) => d.date);
-  if (got.length !== expected.length || expected.some((d, i) => got[i] !== d)) {
-    add("dates", `The plan must have one entry for each date from ${ctx.from} to ${ctx.to}, in order. Got: ${got.join(", ") || "none"}.`);
+  const byDate = new Map<string, PlannedDay[]>();
+  for (const d of days) byDate.set(d.date, [...(byDate.get(d.date) ?? []), d]);
+  const missingDates = expected.filter((d) => !byDate.has(d));
+  const outside = [...byDate.keys()].filter((d) => !expected.includes(d));
+  const ordered = got.every((d, i) => i === 0 || got[i - 1] <= d);
+  if (!got.length || missingDates.length || outside.length || !ordered) {
+    const why = [
+      missingDates.length ? `missing ${missingDates.join(", ")}` : "",
+      outside.length ? `outside those dates: ${outside.join(", ")}` : "",
+      !ordered ? "not in date order" : "",
+    ].filter(Boolean);
+    add("dates", `Every date from ${ctx.from} to ${ctx.to} needs at least one entry, in date order${why.length ? ` (${why.join("; ")})` : ""}.`);
+  }
+  for (const [date, list] of byDate) {
+    if (list.length > MAX_SESSIONS_PER_DAY) add("double", `${date}: ${list.length} sessions. ${MAX_SESSIONS_PER_DAY} at most on a day.`);
+    if (list.length > 1 && list.some((d) => d.discipline === "rest")) add("rest", `${date}: a rest day is one entry, alone.`);
+    if (list.filter((d) => d.discipline === "run").length > 1) add("double", `${date}: two runs on one day. One a day.`);
+    const top = list.filter((d) => kind(d) === "onTop");
+    if (top.length && list.some((d) => d.discipline === "run" || kind(d) === "strength")) {
+      add("ontop", `${date}: ${top.map((d) => d.activity).join(", ")} is its own hard session on top of her week, kept off days with a run or a strength session.`);
+    }
   }
 
   const holds = compileHolds(ctx.holds);
@@ -485,7 +553,8 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
       else if (!activities.has(day.activity.trim().toLowerCase())) add("activity", `${where}: "${day.activity}" isn't in her activities. Use a listed name, or "Other" with the detail.`);
     }
     if ((day.discipline === "run" || day.discipline === "activity") && !day.detail?.trim()) add("detail", `${where}: say what to do.`);
-    const isAerobic = day.discipline === "activity" && aerobic.has(day.activity?.trim().toLowerCase() ?? "");
+    // Dance counts as a ride or a swim (her answer), so it is held to the same rules.
+    const isAerobic = day.discipline === "activity" && (aerobic.has(day.activity?.trim().toLowerCase() ?? "") || kind(day) === "rideOrSwim");
     if ((day.discipline === "run" || isAerobic) && day.detail?.trim() && !EFFORT.test(`${day.detail} ${day.title}`)) {
       add("effort", `${where}: say how hard, as an effort out of 10. "Easy" alone isn't a target.`);
     }
@@ -612,12 +681,13 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
 
   // Each of the block's main lifts shows up in every week the days mostly cover.
   if (block) {
-    const daysPerWeek = new Map<number, number>();
+    const datesPerWeek = new Map<number, Set<string>>();
     for (const d of days) {
       const w = Math.floor(daysBetween(block.startsOn, d.date) / 7);
-      daysPerWeek.set(w, (daysPerWeek.get(w) ?? 0) + 1);
+      datesPerWeek.set(w, (datesPerWeek.get(w) ?? new Set()).add(d.date));
     }
-    for (const [w, n] of daysPerWeek) {
+    for (const [w, dates] of datesPerWeek) {
+      const n = dates.size;
       // Only weeks the days cover in full: a part week may have its other
       // sessions already logged.
       if (n < 7 || w < 0 || w >= block.weeks) continue;
@@ -627,9 +697,10 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
     }
   }
 
-  // Strength per Monday–Sunday week, counting what she's already logged.
+  // Strength per Monday–Sunday week, counting what she's already logged. A
+  // climb or a CrossFit class counts as one (her answer, in her week's settings).
   const perWeek = new Map<string, string[]>();
-  const planned = days.filter((d) => d.discipline === "strength").map((d) => d.date);
+  const planned = days.filter((d) => kind(d) === "strength").map((d) => d.date);
   for (const date of [...ctx.loggedStrengthDates.filter((d) => d < ctx.from), ...planned]) {
     const wk = mondayOfISO(date);
     perWeek.set(wk, [...(perWeek.get(wk) ?? []), date]);
@@ -639,25 +710,36 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
     add("weekly", `The week of ${wk} has ${dates.length} strength sessions (${dates.join(", ")}${dates.some((d) => d < ctx.from) ? ", counting what she's logged" : ""}). Her plan has ${ctx.strengthPerWeek} a week.`);
   }
 
+  // Dates covered in each Monday–Sunday week (a date can hold two sessions).
+  const fullWeeks = new Map<string, number>();
+  for (const [wk, dates] of groupDates(days)) fullWeeks.set(wk, dates.size);
+
   // Her week, in the weeks the days cover in full (2026-11-18: "use your draft").
   if (ctx.week) {
     const w = ctx.week;
-    const byWeek = new Map<string, PlannedDay[]>();
-    for (const d of days) byWeek.set(mondayOfISO(d.date), [...(byWeek.get(mondayOfISO(d.date)) ?? []), d]);
-    for (const [wk, list] of byWeek) {
-      if (list.length < 7) continue;
-      const strengthN = list.filter((d) => d.discipline === "strength").length;
-      const runs = list.filter((d) => d.discipline === "run");
-      const rides = list.filter((d) => d.discipline === "activity" && BIKE.test(`${d.activity ?? ""} ${d.title}`));
-      const swims = list.filter((d) => d.discipline === "activity" && SWIM.test(`${d.activity ?? ""} ${d.title}`));
-      const rests = list.filter((d) => d.discipline === "rest").length;
-      const minutes = list.reduce((m, d) => m + (d.discipline === "rest" ? 0 : (d.minutes ?? 0)), 0);
+    for (const [wk, n] of fullWeeks) {
+      if (n < 7) continue;
+      const list = days.filter((d) => mondayOfISO(d.date) === wk);
+      const count = (k: SessionKind) => list.filter((d) => kind(d) === k);
+      const strengthN = count("strength").length;
+      const runs = count("run");
+      const rides = count("ride");
+      const swims = count("swim");
+      const standIns = count("rideOrSwim");
+      const rests = new Set(list.filter((d) => d.discipline === "rest").map((d) => d.date)).size;
+      // Something on top of her week (Tabata) isn't in her hours.
+      const minutes = list.reduce((m, d) => m + (d.discipline === "rest" || kind(d) === "onTop" ? 0 : (d.minutes ?? 0)), 0);
       const short: string[] = [];
-      if (strengthN !== ctx.strengthPerWeek) short.push(`${strengthN} strength (her week has ${ctx.strengthPerWeek})`);
+      if (strengthN !== ctx.strengthPerWeek) short.push(`${strengthN} strength (her week has ${ctx.strengthPerWeek}${countsAs?.strength.length ? `, ${orList(countsAs.strength)} counting as one` : ""})`);
       if (runs.length !== w.runs) short.push(`${runs.length} runs (${w.runs})`);
-      if (rides.length < w.bike) short.push(`${rides.length} rides (${w.bike})`);
-      else if (w.longBikeMin > 0 && !rides.some((d) => (d.minutes ?? 0) >= w.longBikeMin)) short.push(`no ride of ${w.longBikeMin} minutes or more`);
-      if (swims.length < w.swim[0] || swims.length > w.swim[1]) short.push(`${swims.length} swims (${w.swim[0]}–${w.swim[1]})`);
+      // A stand-in (dance) fills a ride or a swim; the long ride has to be a ride.
+      const gap = Math.max(0, w.bike - rides.length) + Math.max(0, w.swim[0] - swims.length);
+      if (gap > standIns.length) {
+        const extra = standIns.length ? ` and ${standIns.length} ${orList([...new Set(standIns.map((d) => d.activity ?? ""))])}` : "";
+        short.push(`${rides.length} rides, ${swims.length} swims${extra} (her week: ${w.bike} rides, ${w.swim[0]}–${w.swim[1]} swims${countsAs?.rideOrSwim.length ? `; ${orList(countsAs.rideOrSwim)} can take one's place` : ""})`);
+      }
+      if (swims.length > w.swim[1]) short.push(`${swims.length} swims (${w.swim[0]}–${w.swim[1]})`);
+      if (w.longBikeMin > 0 && !rides.some((d) => (d.minutes ?? 0) >= w.longBikeMin)) short.push(`no ride of ${w.longBikeMin} minutes or more`);
       if (rests !== w.restDays) short.push(`${rests} rest days (${w.restDays})`);
       const hours = Math.round((minutes / 60) * 10) / 10;
       if (hours < w.hours[0] || hours > w.hours[1]) short.push(`${hours} hours (${w.hours[0]}–${w.hours[1]})`);
@@ -666,14 +748,12 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
   }
 
   // Aerobic work that isn't running, in every week the days mostly cover.
-  const fullWeeks = new Map<string, number>();
-  for (const d of days) fullWeeks.set(mondayOfISO(d.date), (fullWeeks.get(mondayOfISO(d.date)) ?? 0) + 1);
   for (const [wk, n] of fullWeeks) {
     if (n < 5) continue;
     const hers = new Set(ctx.herActivities.map((n) => n.toLowerCase()));
     const has = days.some((d) => {
       const name = d.activity?.trim().toLowerCase() ?? "";
-      return mondayOfISO(d.date) === wk && d.discipline === "activity" && aerobic.has(name) && hers.has(name);
+      return mondayOfISO(d.date) === wk && d.discipline === "activity" && (aerobic.has(name) || kind(d) === "rideOrSwim") && hers.has(name);
     });
     if (!has) {
       const options = ctx.herActivities.filter((n) => aerobic.has(n.toLowerCase()));
@@ -681,8 +761,9 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
     }
   }
 
-  // Spacing, counting her last real session.
-  const strength = days.filter((d) => d.discipline === "strength").map((d) => d.date).sort();
+  // Spacing, counting her last real session. A climb or a CrossFit class takes
+  // a strength session's place, so it keeps the same distance.
+  const strength = days.filter((d) => kind(d) === "strength").map((d) => d.date).sort();
   let prev = ctx.lastStrengthDate;
   for (const date of strength) {
     if (prev && date > prev && daysBetween(prev, date) < ctx.minDaysBetweenStrength) {
@@ -698,7 +779,7 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
   // One full rest day a week (her plan's rolling target), in weeks the days cover in full.
   for (const [wk, n] of fullWeeks) {
     if (n < 7) continue;
-    const rests = days.filter((d) => mondayOfISO(d.date) === wk && d.discipline === "rest").length;
+    const rests = new Set(days.filter((d) => mondayOfISO(d.date) === wk && d.discipline === "rest").map((d) => d.date)).size;
     if (rests > 1) add("rest", `The week of ${wk} has ${rests} rest days. One a week; the other easy days are low effort, not no training.`);
   }
 
@@ -815,7 +896,7 @@ export const WEEK_DRAFT_SCHEMA = {
   properties: {
     days: {
       type: "array",
-      description: "One entry per date, in order, covering every date asked for.",
+      description: "One entry per session, in date order. Every date asked for appears at least once. A date with two sessions has two entries, in the order she should do them. A rest day is one entry, alone.",
       items: {
         type: "object",
         properties: {
@@ -824,7 +905,7 @@ export const WEEK_DRAFT_SCHEMA = {
           title: { type: "string", description: "What she'd call it: 'Full Body B', 'Easy run', 'Dance', 'Rest'." },
           key: { type: "boolean", description: "true for the sessions the week is built around." },
           minutes: { type: ["integer", "null"], description: "Planned length in minutes; null for rest." },
-          purpose: { type: "string", description: "One line: why this sits on this day. It must be true of the days around it." },
+          purpose: { type: "string", description: "One line: why this sits on this day (and, for the second session of a day, why it comes second). It must be true of the days around it." },
           activity: { type: "string", description: "Activity days only: the activity's name from her activities." },
           detail: { type: "string", description: "Run and activity days: what to do, in a sentence or two." },
           care: {
@@ -915,14 +996,15 @@ export function weekPrompt(input: {
     `- Name the main lifts the block is measured by and give each a target for every week. Her plan steps a lift only after ${input.exposures} sessions at a load with the top of the rep range reached and 2–3 reps left, and she confirms each step. A lift done once a week therefore holds a load ${input.exposures} weeks before it moves. A leg lift's rise also waits on the stairs answer, so write that gate. By the last week, the block should look different from the first.`,
     "- Decide what changes from the current plan: a lift swapped, promoted from optional, added, or dropped. Your last review named changes. Make each one here, or say in the block's changes why not.",
     "- Give running one line for each week in minutes (time on feet), with an effort target. Running is back in. Build from her recent runs and next-morning scores, and progress by time on feet and how the knee answers the next morning.",
-    "- Give aerobic work that isn't running one line for each week: what, how long, how hard (effort out of 10). Build it from the activities she named as hers (walking, hiking, swimming, rowing are the aerobic ones), every week. Dance, climbing, Tabata and CrossFit are hers too: place them where she would do them, and treat Tabata, CrossFit and long dance sessions as leg load next to runs and leg days.",
+    `- Give aerobic work that isn't running one line for each week: what, how long, how hard (effort out of 10). Build it from the activities she named as hers (cycling, swimming, rowing, walking, hiking are the aerobic ones), every week. ${input.week?.countsAs ? "Dance, climbing, Tabata and CrossFit are hers too, and she has said where they sit in her week (below, with her week). Use them where they serve the block." : "Dance, climbing, Tabata and CrossFit are hers too: place them where she would do them."} Tabata, CrossFit and long dance sessions are leg load and impact next to runs and leg days.`,
     "- Give every loaded main lift a line in the block, A's as well as B's.",
     `- Use lifts from her library by id so her history stays attached. A lift she has never logged goes in without an id, at most ${input.maxNew} of those.`,
     "",
     "STEP 2. The days (submit_week), once the block is accepted.",
-    `- One entry for every date from ${input.from} to ${input.to}: strength, run, activity, or rest. An activity day names one of her activities.`,
+    `- Every date from ${input.from} to ${input.to} gets at least one entry, in date order. An entry is one session: strength, run, activity, or rest. An activity names one of her activities.`,
+    `- A day can hold two sessions, and her week needs some: give them as two entries with the same date, in the order she should do them, each with its own purpose. Put the session the day is built around first unless there's a reason not to, and say it. A rest day is one entry, alone. Never two runs or two strength sessions on a day.`,
     input.week
-      ? `- Her week, set by her: ${weekShapeText(input.week, input.strengthPerWeek)}. Every full Monday–Sunday week matches it; a part week counts what she has already logged. Restarting means short, easy sessions inside this structure, not fewer of them.`
+      ? `- Her week, set by her: ${weekShapeText(input.week, input.strengthPerWeek)}. Every full Monday–Sunday week matches it; a part week counts what she has already logged. Restarting means short, easy sessions inside this structure, not fewer of them.${input.week.countsAs?.onTop.length ? ` Keep ${orList(input.week.countsAs.onTop)} off the day before a key run as well; if no day in a week fits, leave it out and say so in your note.` : ""}`
       : `- ${input.strengthPerWeek} strength sessions per Monday–Sunday week, counting what she has already logged this week.`,
     "- Every run and every aerobic activity day says how hard, as an effort out of 10. \"Easy\" alone is not a target. Runs are given in minutes. Don't set a heart-rate number: her zones aren't on record, and a made-up ceiling (150) was far too low for her. You may cite her own averages from the record as a reference.",
     "- She is an athlete training to become a better one, the way Purple Patch trained her. An easy day is a real aerobic session at low effort, 45 to 90 minutes. There is one full rest day a week; every other day carries training. Recovery means low effort, not low volume.",
