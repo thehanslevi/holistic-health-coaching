@@ -172,9 +172,17 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
   const review = reviewRes.data?.[0];
   const run = await runCoach({
     tools: [...COACH_REVIEW_TOOLS, submitBlock, submitWeek],
-    // Per request, thinking and the plan together. Above ~21,000 the SDK
-    // refuses a non-streaming request outright.
-    maxTokens: 20000,
+    // Per turn, thinking and the plan together. A block and twelve days with
+    // reasons don't fit in 20,000 once she has a full record to read (Nov 18:
+    // the run ended mid-sentence, nothing handed in), so this one streams.
+    maxTokens: 64000,
+    stream: true,
+    onTurnEnd: () =>
+      !block
+        ? "You haven't handed in the block. Hand it in now with submit_block, then the days with submit_week."
+        : !accepted
+          ? "The days aren't accepted yet. Hand them in with submit_week, fixing anything the check sent back."
+          : null,
     // Reading, a block, the days, and room for each to come back once or twice.
     maxIterations: 24,
     prompt: weekPrompt({

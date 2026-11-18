@@ -51,6 +51,7 @@ writeFileSync(
       check: { ...result.ctx, library: undefined, block: undefined },
       lookups: result.run.lookups.map((l) => ({ name: l.name, input: l.name.startsWith("submit_") ? "(plan)" : l.input })),
       model: result.run.model,
+      stops: result.run.stops,
     },
     null,
     2,
@@ -59,7 +60,7 @@ writeFileSync(
 
 const plan = result.accepted ?? result.last;
 console.log(
-  `${seconds}s · block handed in ${result.attempts.block}×, days ${result.attempts.week}× · ${result.accepted ? "accepted" : "NOT accepted"} · ${result.run.lookups.length} tool calls · saved ${file}\n`,
+  `${seconds}s · block handed in ${result.attempts.block}×, days ${result.attempts.week}× · ${result.accepted ? "accepted" : "NOT accepted"} · ${result.run.lookups.length} tool calls · turns ended: ${result.run.stops.join(", ")} · saved ${file}\n`,
 );
 if (result.sentBack.length) console.log(`SENT BACK BY THE CHECK:\n${result.sentBack.join("\n")}\n`);
 if (result.block) console.log(`${blockText(result.block)}\n`);

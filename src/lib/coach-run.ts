@@ -39,6 +39,8 @@ export type CoachRun = {
   lookups: { name: string; input: unknown; result?: string }[];
   model: string;
   generated_at: string;
+  /** Why each model turn ended, in order ("tool_use", "end_turn", "max_tokens"…). */
+  stops: string[];
 };
 
 export async function runCoach({
@@ -47,6 +49,8 @@ export async function runCoach({
   maxTokens = 16000,
   extraContext,
   maxIterations = 12,
+  stream = false,
+  onTurnEnd,
 }: {
   prompt: string;
   tools: CoachToolset;
@@ -61,6 +65,16 @@ export async function runCoach({
   extraContext?: string;
   /** Model turns allowed, tool calls included. */
   maxIterations?: number;
+  /**
+   * Stream each turn. The SDK refuses a non-streaming request whose max_tokens
+   * could run past ten minutes (about 21,000), so long work needs this.
+   */
+  stream?: boolean;
+  /**
+   * Called when the coach ends a turn without calling a tool. Return a message
+   * to send back and keep it working (at most twice), or null to stop.
+   */
+  onTurnEnd?: (message: Anthropic.Beta.BetaMessage) => string | null;
 }): Promise<CoachRun> {
   const core = await buildCoachCore();
   const context = extraContext ? `${core}\n\n${extraContext}` : core;
@@ -82,35 +96,56 @@ export async function runCoach({
     },
   })) as unknown as CoachToolset;
 
-  const runner = client.beta.messages.toolRunner({
+  const params = {
     model: MODEL,
     max_tokens: maxTokens,
-    thinking: { type: "adaptive" },
-    output_config: { effort: "high" },
+    thinking: { type: "adaptive" as const },
+    output_config: { effort: "high" as const },
     tools: wrapped,
     max_iterations: maxIterations,
     system: [
       {
         // Stable prefix — byte-identical with the chat route, so these surfaces
         // share its cached tools+system block rather than paying a cold write.
-        type: "text",
+        type: "text" as const,
         text: SYSTEM_PROMPT,
-        cache_control: { type: "ephemeral" },
+        cache_control: { type: "ephemeral" as const },
       },
-      { type: "text", text: context },
+      { type: "text" as const, text: context },
     ],
-    messages: [{ role: "user", content: prompt }],
-  });
+    messages: [{ role: "user", content: prompt }] as Anthropic.Beta.BetaMessageParam[],
+  };
 
   // Iterated rather than awaited so a server-tool pause can be resumed. Iteration
   // ends when the coach stops calling tools; the last message is the answer.
   let final: Anthropic.Beta.BetaMessage | undefined;
-  for await (const message of runner) {
+  const stops: string[] = [];
+  let nudges = 0;
+  const handle = (
+    runner: { pushMessages: (...m: Anthropic.Beta.BetaMessageParam[]) => void },
+    message: Anthropic.Beta.BetaMessage,
+  ) => {
     final = message;
+    stops.push(message.stop_reason ?? "unknown");
     // The runner doesn't auto-resume a server-tool pause; push it back to finish.
     if (message.stop_reason === "pause_turn") {
       runner.pushMessages({ role: "assistant", content: message.content });
+      return;
     }
+    if (onTurnEnd && nudges < 2 && message.stop_reason === "end_turn") {
+      const nudge = onTurnEnd(message);
+      if (nudge) {
+        nudges += 1;
+        runner.pushMessages({ role: "assistant", content: message.content }, { role: "user", content: nudge });
+      }
+    }
+  };
+  if (stream) {
+    const runner = client.beta.messages.toolRunner({ ...params, stream: true });
+    for await (const turn of runner) handle(runner, await turn.finalMessage());
+  } else {
+    const runner = client.beta.messages.toolRunner(params);
+    for await (const message of runner) handle(runner, message);
   }
 
   const text = (final?.content ?? [])
@@ -119,5 +154,5 @@ export async function runCoach({
     .join("")
     .trim();
 
-  return { text, context, lookups, model: MODEL, generated_at: new Date().toISOString() };
+  return { text, context, lookups, model: MODEL, generated_at: new Date().toISOString(), stops };
 }
