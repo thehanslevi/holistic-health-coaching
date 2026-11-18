@@ -2,6 +2,41 @@
 
 Decisions that shape the product, with the reason. Newest first.
 
+## 2026-11-18 (coached plan, dry run)
+
+- **Volt becomes a coached plan, not a fixed rotation.** Hannah: the app is
+  reactive, makes no non-obvious suggestions, doesn't adapt to what she logs,
+  and has no exercise variety. She wants a plan "kind of like" the Purple
+  Patch triathlon program she paid for: "a rigorous, multi-disciplinary
+  athlete-focused program". The coach designs a 3–5 week block, then writes
+  each day (discipline, lifts in order, loads, a reason); code checks it
+  against her sheet before she sees it.
+- **Her week, set by her** ("use your draft"): 3 strength, 3 runs, 2 rides
+  (one 90+ min), 1–2 swims, 1 rest day, 7–9 hours. Stored as
+  `config.week` on the active plan; strength 2 → 3. The old "two a week"
+  was the Nov 9 knee restart, not a target she chose.
+- **Running is back in.** She disagrees it should wait on stairs. The stair
+  stepper and loaded step-downs stay on hold.
+- **Right posterior tibial tendon is an active issue**, tied to the left knee
+  and her very flat feet. On her profile; planned around with the knee.
+- **No heart-rate ceilings until her zones are on record.** The coach's 150
+  bpm run cap was invented and far too low. Effort is set out of 10.
+- **Easy days are athlete-sized.** "I'm not a seventy-year-old woman - I'm an
+  athlete." Easy aerobic sessions are 45 minutes or more; recovery means low
+  effort, not low volume.
+- **Nothing on nutrition**, "at least for now".
+- **Her activities, in her words:** yoga, dance, rowing, climbing, hiking,
+  walking, swimming, Tabata, CrossFit, cycling. Built from first.
+- **Ankle work and knee PT have a home** (the care shelf), placed on days
+  where they do a job; offered, never policed.
+- **Her log is what she did.** A lift with no sets wasn't done that day. The
+  Nov 16 session was an incomplete circuit; its stray leg-press effort
+  answer was deleted with her OK.
+- **Kept, by default (she hasn't said otherwise):** leg loads and run length
+  rise one step at a time on the next-morning knee (stairs after strength,
+  0–10 knee and ankle after runs); a load holds two sessions before it rises;
+  48 hours between strength sessions.
+
 ## 2026-11-12 (v6.3)
 
 - **A night under 2 hours of recorded sleep is "not tracked."** It's a night

@@ -3,6 +3,64 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-18 · Coached plan: the week writer (DRY RUN, not in the app)
+
+Hannah: "I still don't think Volt is a very good app." Reactive, obvious, not
+dynamic, no variety. After three rounds of mocks she chose a coached plan
+(her sheet → the block → each day), with an exercise library underneath.
+Decisions are in [decisions.md](decisions.md) (2026-11-18).
+
+**What exists (all committed; nothing in the app reads it yet):**
+- `src/lib/library.ts`: every lift on record or in any plan, with last set,
+  date, heaviest, last effort answer (only on lifts with sets that day),
+  assistance range.
+- `src/lib/activities.ts`: 44 activities (the logger's 9 plus more; hers
+  marked) and a care shelf (26 items, 4 routines: run warm-up, run
+  cool-down, knee PT circuit, ankle routine).
+- `src/lib/training-history.ts`: every run (pace, avg HR, next-morning
+  scores) and other activity from logs and the Watch, for the coach.
+- `src/lib/week-plan.ts`: block and day types, `checkBlock` / `checkWeek`,
+  tool schemas, the coach's instructions. Checks: her holds, 48h spacing,
+  her week (`config.week`), stairs gate on leg loads, one step at a time and
+  two sessions at a load, effort answers (reps past the range don't cut a
+  load), more assistance after 6+ weeks away, set counts as written, run
+  length gated by the last run's knee and ankle, effort out of 10 and no
+  heart-rate ceilings, easy sessions 45+ min, one rest day, stand-ins a
+  different movement, no drill twice with the care routine, her voice rules,
+  no nutrition, a note of four sentences at most.
+- `src/lib/week-writer.ts`: runs the coach (same model and read tools) with
+  `submit_block` and `submit_week`; anything the check rejects goes straight
+  back in the same run. Streams (64k per turn) and nudges if it stops early.
+- `scripts/week-dry-run.ts <from> <to>`: writes a plan to
+  `private/week-dry-run-<from>.json` (gitignored). Saves nothing to the
+  database. Drafts v2–v6 kept beside it; plan seven (her week) was running
+  when the session ended.
+- `scripts/review-coach-plan.workflow.js`: the five-lens review (facts,
+  calendar, coaching, safety, voice; three skeptics per problem). Each run is
+  about 100–130 agents. Run it only when she asks.
+
+**Data changed today (her words or her OK):** profile: knee constraint says
+running is back in; tendon constraint added; restart priority replaced by her
+week. Active plan: notes[0] and [7] updated, strength 2 → 3, `week` added.
+Nov 16 log: stray leg-press effort answer deleted.
+
+**Reviews:** plans 1–4 each went through the review: 33, 27 and 23 confirmed
+problems (plans 2–4); each round's findings became checks above. Plans 5–6
+were checked only by the rules.
+
+**Open (next session):**
+1. Read plan seven (`private/week-dry-run-2026-11-18.json`); does it match
+   her week and read like a coached week?
+2. Dance, climbing, Tabata and CrossFit are still never placed; ask her how
+   they fit her week.
+3. Put the plan in the app: store the block and days, show them on Today and
+   Train, open the logger on the day's lifts, rewrite the rest of the week
+   after each session or miss. Show 2–3 rendered directions first.
+4. Her heart-rate zones (max HR or threshold, from Purple Patch or a test).
+5. Whether to loosen the kept knee rules.
+6. Deploy v6.16 (logger: add a lift, greyed hints) on her go.
+7. PlansView can't edit `config.week` yet.
+
 ## 2026-11-18 · v6.16 — Logger: add any lift; weights are yours to type (BUILT, not deployed)
 
 Hannah: "I don't like that the lifts only have pre-existing weight ranges and
