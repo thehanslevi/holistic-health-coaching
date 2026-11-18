@@ -255,7 +255,7 @@ const VOICE: { re: RegExp; say: string }[] = [
   { re: /\b(she|her|hers|herself)\b/i, say: "Write to her as \"you\", not about her." },
   { re: /\bhonest(ly)?\b|\bactual(ly)?\b/i, say: "Leave out \"honest\" and \"actually\"." },
   { re: /medication|wegovy|ozempic|glp-?1/i, say: "Don't remind her what lifting does on the medication; she knows." },
-  { re: /flying blind|the groove|crushing it|let'?s go|you'?ve got this|\blives\b|\bground\b|\bgrind(er|ing)?\b|\bown it\b/i, say: "No slang, metaphors or cheering." },
+  { re: /flying blind|the groove|crushing it|let'?s go|you'?ve got this|\blives\b|\bground (?:out|through|it)\b|\bground \d|\bgrind(er|ing)?\b|\bown it\b/i, say: "No slang, metaphors or cheering." },
   { re: /\btrial (load|range|weight)\b|\bgated\b|\bclean read\b/i, say: "Plan jargon (\"trial load\", \"gated\", \"clean read\"); say what to do." },
   { re: /\b(first time logged|never logged|on record|no (?:knee )?score|in (?:your|the) log|logs? show)\b/i, say: "Coach her; don't narrate the app's records." },
   { re: /\s—\s.*\b(not|isn't|but)\b|\bisn'?t\b[^.]*\s—\s/i, say: "No em-dash contrast lines." },

@@ -461,3 +461,9 @@ test("the coach coaches her instead of narrating the app's records", () => {
   assert.deepEqual(rules(draft(first([lift({ why: "First time logged; keep it light." })]))), ["voice"]);
   assert.deepEqual(rules(draft(first([lift({ why: "Gated by the stairs answer." })]))), ["voice"]);
 });
+
+test("\"flat ground\" is plain words, not slang", () => {
+  const days = good();
+  days[2] = { ...days[2], detail: "60 minutes at effort 3 on flat ground." };
+  assert.deepEqual(rules(draft(days)), []);
+});
