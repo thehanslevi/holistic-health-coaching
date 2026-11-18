@@ -8,19 +8,11 @@
 // database and nothing reaches the app.
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { writeWeek } from "@/lib/week-writer";
-import { blockText, weekText, type Hold } from "@/lib/week-plan";
+import { SHEET_HOLDS, writeWeek } from "@/lib/week-writer";
+import { blockText, weekText } from "@/lib/week-plan";
 
-// DRAFT holds, for this dry run only. Taken from her profile's knee constraint
-// and the current plan's own design notes. These belong in her sheet, where she
-// can change them; they are here until that exists. Running came off this list
-// on 2026-11-18, by her decision.
-const DRAFT_HOLDS: Hold[] = [
-  { label: "The stair stepper", pattern: "stair.?(stepper|master|climber|mill)", reason: "out while ordinary stair descent still feels shaky" },
-  { label: "Loaded step-downs", pattern: "step.?downs?", reason: "out while ordinary stair descent still feels shaky" },
-  { label: "Single-leg pressing", pattern: "single.?leg (leg )?press", reason: "the current plan keeps leg pressing on both legs for the left quad" },
-  { label: "Overhead pressing", pattern: "overhead press|\\bohp\\b|shoulder press|military press", reason: "the current plan has no overhead pressing while the shoulder is a question" },
-];
+// Her sheet's holds live with the week writer (src/lib/week-writer.ts), so the
+// app's rewrites plan around the same list.
 
 const [from, to] = process.argv.slice(2);
 if (!/^\d{4}-\d{2}-\d{2}$/.test(from ?? "") || !/^\d{4}-\d{2}-\d{2}$/.test(to ?? "")) {
@@ -29,7 +21,7 @@ if (!/^\d{4}-\d{2}-\d{2}$/.test(from ?? "") || !/^\d{4}-\d{2}-\d{2}$/.test(to ??
 }
 
 const started = Date.now();
-const result = await writeWeek({ from, to, holds: DRAFT_HOLDS });
+const result = await writeWeek({ from, to, holds: SHEET_HOLDS });
 const seconds = Math.round((Date.now() - started) / 1000);
 
 mkdirSync("private", { recursive: true });

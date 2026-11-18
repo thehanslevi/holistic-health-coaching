@@ -577,3 +577,17 @@ test("Tabata sits on top of her week: off run and strength days, not in her hour
   assert.ok(!weekRules(onRideDay).includes("ontop"));
   assert.ok(!weekRules(onRideDay).includes("week"), "Tabata isn't counted, and its minutes aren't in her hours");
 });
+
+test("a rewrite owes a reason wherever it differs from what the plan had", () => {
+  const days = fullWeek();
+  const previous = days;
+  // Friday's run comes down with no reason: sent back.
+  const shorter = days.map((d) => (d.date === "2026-11-27" && d.discipline === "run" ? runOn("2026-11-27", 25) : d));
+  const withPrev: CheckContext = { ...weekCtx, previous };
+  assert.ok(weekRules(shorter, withPrev).includes("changewhy"));
+  // With its reason: fine.
+  const reasoned = shorter.map((d) => (d.date === "2026-11-27" && d.discipline === "run" ? { ...d, changeWhy: "Knee 3/10 the morning after Tuesday's run." } : d));
+  assert.ok(!weekRules(reasoned, withPrev).includes("changewhy"));
+  // Nothing changed: nothing owed.
+  assert.ok(!weekRules(days, withPrev).includes("changewhy"));
+});

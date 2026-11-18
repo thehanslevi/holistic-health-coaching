@@ -51,6 +51,7 @@ export async function runCoach({
   maxIterations = 12,
   stream = false,
   onTurnEnd,
+  effort = "high",
 }: {
   prompt: string;
   tools: CoachToolset;
@@ -75,6 +76,9 @@ export async function runCoach({
    * to send back and keep it working (at most twice), or null to stop.
    */
   onTurnEnd?: (message: Anthropic.Beta.BetaMessage) => string | null;
+  /** How hard the model thinks. A rewrite inside the app's five minutes runs
+   *  at "medium"; everything else at "high". */
+  effort?: "low" | "medium" | "high";
 }): Promise<CoachRun> {
   const core = await buildCoachCore();
   const context = extraContext ? `${core}\n\n${extraContext}` : core;
@@ -100,7 +104,7 @@ export async function runCoach({
     model: MODEL,
     max_tokens: maxTokens,
     thinking: { type: "adaptive" as const },
-    output_config: { effort: "high" as const },
+    output_config: { effort },
     tools: wrapped,
     max_iterations: maxIterations,
     system: [

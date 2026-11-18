@@ -10,6 +10,7 @@ import { isStrengthLog } from "@/lib/schedule";
 import { supabase } from "@/lib/supabase";
 import { activityText, runsText, type WatchWorkout } from "@/lib/training-history";
 import { isSessionLog, isXtrainLog, type LogRow, type SessionLogData } from "@/lib/types";
+import type { PlanSession } from "@/lib/plan-view";
 import {
   BLOCK_DRAFT_SCHEMA,
   WEEK_DRAFT_SCHEMA,
@@ -17,7 +18,9 @@ import {
   checkWeek,
   mondayOfISO,
   problemsText,
+  rewritePrompt,
   weekPrompt,
+  weekText,
   type BlockDraft,
   type CheckContext,
   type Hold,
@@ -53,12 +56,27 @@ export type WeekResult = {
   run: CoachRun;
 };
 
+// DRAFT holds, taken from her profile's knee constraint and the current plan's
+// own design notes. They belong in her sheet, where she can change them; they
+// live here until that exists. Running came off this list on 2026-11-18, by
+// her decision. (Moved from scripts/week-dry-run.ts so the app's rewrites use
+// the same list.)
+export const SHEET_HOLDS: Hold[] = [
+  { label: "The stair stepper", pattern: "stair.?(stepper|master|climber|mill)", reason: "out while ordinary stair descent still feels shaky" },
+  { label: "Loaded step-downs", pattern: "step.?downs?", reason: "out while ordinary stair descent still feels shaky" },
+  { label: "Single-leg pressing", pattern: "single.?leg (leg )?press", reason: "the current plan keeps leg pressing on both legs for the left quad" },
+  { label: "Overhead pressing", pattern: "overhead press|\\bohp\\b|shoulder press|military press", reason: "the current plan has no overhead pressing while the shoulder is a question" },
+];
+
 export function holdsText(holds: Hold[]): string {
   if (!holds.length) return "HER SHEET, ON HOLD: nothing.";
   return ["HER SHEET, ON HOLD (the check refuses a plan that includes any of these):", ...holds.map((h) => `- ${h.label}: ${h.reason}`)].join("\n");
 }
 
-export async function writeWeek(input: { from: string; to: string; holds: Hold[]; maxNewLifts?: number }): Promise<WeekResult> {
+type Loaded = { ctx: CheckContext; extra: string };
+
+/** Her data, the check's context, and the coach's reading, for a first plan or a rewrite. */
+async function load(input: { from: string; to: string; holds: Hold[]; maxNewLifts?: number }): Promise<Loaded> {
   const db = supabase();
   const today = todayISO();
   const [sessions, { config }, logsRes, phaseRes, reviewRes, watchRes] = await Promise.all([
@@ -139,6 +157,25 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
     week: config.week ?? null,
   };
 
+  const review = reviewRes.data?.[0];
+  const extra = [
+    holdsText(input.holds),
+    review?.content ? `YOUR LAST REVIEW OF THE CURRENT PLAN (${review.brief_date}). Where it says running is out, that has changed: she has since put running back in.\n${review.content}` : "",
+    runsText(logs, watch),
+    activityText(logs, watch, daysAgoISO(90)),
+    libraryText(library),
+    activitiesText(),
+    careText(),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return { ctx, extra };
+}
+
+export async function writeWeek(input: { from: string; to: string; holds: Hold[]; maxNewLifts?: number }): Promise<WeekResult> {
+  const { ctx, extra } = await load(input);
+  const today = ctx.today;
+
   let block: BlockDraft | null = null;
   let accepted: WeekDraft | null = null;
   let last: WeekDraft | null = null;
@@ -182,7 +219,6 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
     },
   });
 
-  const review = reviewRes.data?.[0];
   const run = await runCoach({
     tools: [...COACH_REVIEW_TOOLS, submitBlock, submitWeek],
     // Per turn, thinking and the plan together. A block and twelve days with
@@ -210,19 +246,94 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
       exposures: ctx.exposures,
       week: ctx.week,
     }),
-    extraContext: [
-      holdsText(input.holds),
-      review?.content ? `YOUR LAST REVIEW OF THE CURRENT PLAN (${review.brief_date}). Where it says running is out, that has changed: she has since put running back in.\n${review.content}` : "",
-      runsText(logs, watch),
-      activityText(logs, watch, daysAgoISO(90)),
-      libraryText(library),
-      activitiesText(),
-      careText(),
-    ]
-      .filter(Boolean)
-      .join("\n\n"),
+    extraContext: extra,
   });
 
   const final = accepted as WeekDraft | null;
   return { block, accepted, last, problems: final && final === last ? [] : problems, attempts, sentBack, note: final?.note ?? run.text, ctx, run };
+}
+
+const DAY_NAME = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const dayName = (iso: string) => `${DAY_NAME[new Date(`${iso}T12:00:00Z`).getUTCDay()]} ${iso.slice(5)}`;
+
+/** What she's done this week, as the plan saw it, for the coach. */
+export function doneText(sessions: PlanSession[]): string {
+  const lines = sessions
+    .filter((s) => s.status === "done" || s.status === "partial" || s.status === "missed")
+    .map((s) => `${dayName(s.date)} · ${s.title}${s.minutes ? ` · ${s.minutes} min` : ""} · ${s.status === "partial" ? "partly done (a core lift had no sets)" : s.status}`);
+  return lines.length ? lines.join("\n") : "Nothing planned this week has been done or missed yet.";
+}
+
+/**
+ * Rewrite the rest of a week after a session, a miss or her change. The block
+ * stays as it is; the coach hands back the days, keeping what still fits and
+ * giving a reason for each change. Sized for the app: thinks at "medium", a
+ * few turns, and the caller holds the clock.
+ */
+export async function rewriteDays(input: {
+  from: string;
+  to: string;
+  holds: Hold[];
+  block: BlockDraft;
+  /** Sessions still to do in [from, to], in order. */
+  planned: PlanSession[];
+  /** This week's sessions she's done, partly done or missed. */
+  week: PlanSession[];
+  /** What happened, in a sentence, for the coach. */
+  what: string;
+}): Promise<WeekResult> {
+  const { ctx, extra } = await load({ from: input.from, to: input.to, holds: input.holds });
+  ctx.block = input.block;
+  ctx.blockStart = input.block.startsOn;
+  ctx.previous = input.planned;
+  let accepted: WeekDraft | null = null;
+  let last: WeekDraft | null = null;
+  let problems: Problem[] = [];
+  const attempts = { block: 0, week: 0 };
+  const sentBack: string[] = [];
+
+  const submitWeek = betaTool({
+    name: "submit_week",
+    description: "Hand in the days for the dates asked for. They are checked against her sheet and the block at once. Returns 'Accepted', or the list of problems to fix before you submit again.",
+    inputSchema: WEEK_DRAFT_SCHEMA,
+    run: async (args) => {
+      attempts.week += 1;
+      last = args as unknown as WeekDraft;
+      problems = checkWeek(last, ctx);
+      if (!problems.length) {
+        accepted = last;
+        return "Accepted. You're done.";
+      }
+      sentBack.push(`days ${attempts.week}:\n${problemsText(problems)}`);
+      return `Not accepted. Fix these and submit the days again:\n${problemsText(problems)}`;
+    },
+  });
+
+  const run = await runCoach({
+    tools: [...COACH_REVIEW_TOOLS, submitWeek],
+    maxTokens: 32000,
+    stream: true,
+    effort: "medium",
+    maxIterations: 8,
+    onTurnEnd: () => (!accepted ? "The days aren't accepted yet. Hand them in with submit_week, fixing anything the check sent back." : null),
+    prompt: rewritePrompt({
+      from: input.from,
+      to: input.to,
+      today: ctx.today,
+      blockStart: ctx.blockStart,
+      minDays: ctx.minDaysBetweenStrength,
+      maxNew: ctx.maxNewLifts,
+      stairsOk: ctx.stairsOk,
+      strengthPerWeek: ctx.strengthPerWeek,
+      exposures: ctx.exposures,
+      week: ctx.week,
+      what: input.what,
+      planned: weekText({ days: input.planned, changes: [], note: "" }),
+      done: doneText(input.week),
+    }),
+    extraContext: extra,
+  });
+
+  const final = accepted as WeekDraft | null;
+  return { block: input.block, accepted: final, last, problems: final && final === last ? [] : problems, attempts, sentBack, note: final?.note ?? run.text, ctx, run };
 }

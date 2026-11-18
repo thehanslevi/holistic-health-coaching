@@ -52,6 +52,9 @@ export type PlannedDay = {
   /** Run and activity days: what to do, in a sentence or two. */
   detail?: string;
   care?: CareDose[];
+  /** Rewrites only: why this session differs from what the plan had on its
+   *  date. It is the red pen's margin note. */
+  changeWhy?: string;
 };
 
 export type WeekDraft = {
@@ -157,6 +160,10 @@ export type CheckContext = {
   today: string;
   /** Her week beyond strength (runs, rides, swims, rest, hours); null = none set. */
   week?: WeekShape | null;
+  /** Rewrites only: the sessions the plan has in these dates that are still to
+   *  do, in order. A rewritten entry that differs from one of these owes a
+   *  reason (the red pen's margin note). */
+  previous?: PlannedDay[];
 };
 
 /** Mirrors WeekTargets in plan.ts (kept structural so this file stays pure). */
@@ -231,6 +238,21 @@ export function daysBetween(a: string, b: string): number {
 export function mondayOfISO(iso: string): string {
   const dow = new Date(`${iso}T00:00:00Z`).getUTCDay();
   return addDaysISO(iso, -((dow + 6) % 7));
+}
+
+/** What a session asks of her. Two that match are the same session, whatever
+ *  their reasons say; a rewrite keeps those as they were. */
+export function substanceOf(d: PlannedDay): string {
+  return JSON.stringify([
+    d.discipline,
+    d.title?.trim().toLowerCase(),
+    d.minutes ?? null,
+    d.activity?.trim().toLowerCase() ?? null,
+    d.detail?.trim() ?? null,
+    !!d.key,
+    (d.lifts ?? []).map((l) => [l.exerciseId ?? l.name.trim().toLowerCase(), l.sets, l.reps, l.target, !!l.core]),
+    (d.care ?? []).map((c) => [c.name.trim().toLowerCase(), c.when, c.dose ?? ""]),
+  ]);
 }
 
 /** The dates in `days`, grouped by the Monday of their week. */
@@ -518,6 +540,19 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
     if (top.length && list.some((d) => d.discipline === "run" || kind(d) === "strength")) {
       add("ontop", `${date}: ${top.map((d) => d.activity).join(", ")} is its own hard session on top of her week, kept off days with a run or a strength session.`);
     }
+    // A rewrite owes a reason wherever it differs from what the plan had.
+    if (ctx.previous) {
+      const before = ctx.previous.filter((d) => d.date === date);
+      const dayWhy = list.some((d) => d.changeWhy?.trim());
+      const changed = Array.from({ length: Math.max(before.length, list.length) }, (_, i) => [before[i], list[i]] as const).filter(
+        ([b, a]) => !b || !a || substanceOf(b) !== substanceOf(a),
+      );
+      for (const [b, a] of changed) {
+        if (a ? a.changeWhy?.trim() : dayWhy) continue;
+        const what = b && a ? `${a.title} differs from the plan's ${b.title}` : a ? `${a.title} is new on this date` : `${b!.title} is gone from this date`;
+        add("changewhy", `${date}: ${what}. Say why in changeWhy, one line from her record.`);
+      }
+    }
   }
 
   const holds = compileHolds(ctx.holds);
@@ -541,7 +576,7 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
     if (!DISCIPLINES.includes(day.discipline)) add("discipline", `${where}: "${day.discipline}" isn't one of ${DISCIPLINES.join(", ")}.`);
     if (!day.title?.trim()) add("title", `${day.date}: give the day a title.`);
     if (!day.purpose?.trim()) add("purpose", `${where}: say why this sits on this day.`);
-    texts.push(day.title ?? "", day.purpose ?? "", day.detail ?? "");
+    texts.push(day.title ?? "", day.purpose ?? "", day.detail ?? "", day.changeWhy ?? "");
 
     const dayText = `${day.discipline} ${day.title ?? ""} ${day.activity ?? ""} ${day.detail ?? ""}`;
     for (const h of holds) {
@@ -908,6 +943,7 @@ export const WEEK_DRAFT_SCHEMA = {
           purpose: { type: "string", description: "One line: why this sits on this day (and, for the second session of a day, why it comes second). It must be true of the days around it." },
           activity: { type: "string", description: "Activity days only: the activity's name from her activities." },
           detail: { type: "string", description: "Run and activity days: what to do, in a sentence or two." },
+          changeWhy: { type: "string", description: "Rewrites only: why this entry differs from what the plan had on this date, in one line from her record ('Knee 3/10 the morning after Tuesday's run.'). On a date that loses a session, put the reason on the entry that stays. Leave it out when nothing changed." },
           care: {
             type: "array",
             description: "Ankle work, knee PT, run prep or cool-down that belongs on this day, by name from her care shelf.",
@@ -963,8 +999,7 @@ export const WEEK_DRAFT_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-/** The coach's instructions for designing a block and writing its days. Copy: Claude's draft. */
-export function weekPrompt(input: {
+type PromptInput = {
   from: string;
   to: string;
   today: string;
@@ -975,32 +1010,21 @@ export function weekPrompt(input: {
   strengthPerWeek: number;
   exposures: number;
   week?: WeekShape | null;
-}): string {
+};
+
+const READ_RECORD = [
+  "Read her record exactly:",
+  "- Her log is what she did. A lift with no sets in a session wasn't done that day, whatever else the record holds. Don't guess at sets that aren't there.",
+  "- An effort answer of 0 or 1 clean reps left means her plan reduces the next load.",
+  "- A lift she hasn't done in six weeks or more comes back easier than she left it: less load, or more assistance.",
+  "- Her runs are listed with their next-morning scores. Cite the record as it is, the clean scores as well as the bad ones, and start running from what she has been doing lately (name her last run and the gap since).",
+  "- The only joint issues to name are the ones on her sheet.",
+  "- Count the days in the week she has already lived, from her logs, before you say how many training or rest days a week has.",
+];
+
+/** How the days are written, for a first plan and for a rewrite. */
+function dayRules(input: PromptInput): string[] {
   return [
-    `Design her next training block, then write her days for ${input.from} through ${input.to}. Today is ${input.today}. What you write is what she will see each day, in place of the fixed rotation.`,
-    "",
-    "She wants to be coached the way a serious endurance program coaches an athlete: every discipline planned together, each session with a purpose and an effort target, and the plan moving forward week to week. The current plan is where you start from. You are not bound to keep it.",
-    "",
-    "Before you write, read what is above: her sheet (what to plan around and what is on hold), the current plan and its rules, your last review of it, her runs, her other activity, and three shelves (her library of lifts with the last numbers and effort answers on record, her activities, her care shelf). Go to the tools for anything else, and for the full history of any lift you intend to load.",
-    "",
-    "Read her record exactly:",
-    "- Her log is what she did. A lift with no sets in a session wasn't done that day, whatever else the record holds. Don't guess at sets that aren't there.",
-    "- An effort answer of 0 or 1 clean reps left means her plan reduces the next load.",
-    "- A lift she hasn't done in six weeks or more comes back easier than she left it: less load, or more assistance.",
-    "- Her runs are listed with their next-morning scores. Cite the record as it is, the clean scores as well as the bad ones, and start running from what she has been doing lately (name her last run and the gap since).",
-    "- The only joint issues to name are the ones on her sheet.",
-    "- Count the days in the week she has already lived, from her logs, before you say how many training or rest days a week has.",
-    "",
-    "STEP 1. The block (submit_block).",
-    `- Three to five weeks starting Monday ${input.blockStart}, with one aim she can measure at the end.`,
-    `- Name the main lifts the block is measured by and give each a target for every week. Her plan steps a lift only after ${input.exposures} sessions at a load with the top of the rep range reached and 2–3 reps left, and she confirms each step. A lift done once a week therefore holds a load ${input.exposures} weeks before it moves. A leg lift's rise also waits on the stairs answer, so write that gate. By the last week, the block should look different from the first.`,
-    "- Decide what changes from the current plan: a lift swapped, promoted from optional, added, or dropped. Your last review named changes. Make each one here, or say in the block's changes why not.",
-    "- Give running one line for each week in minutes (time on feet), with an effort target. Running is back in. Build from her recent runs and next-morning scores, and progress by time on feet and how the knee answers the next morning.",
-    `- Give aerobic work that isn't running one line for each week: what, how long, how hard (effort out of 10). Build it from the activities she named as hers (cycling, swimming, rowing, walking, hiking are the aerobic ones), every week. ${input.week?.countsAs ? "Dance, climbing, Tabata and CrossFit are hers too, and she has said where they sit in her week (below, with her week). Use them where they serve the block." : "Dance, climbing, Tabata and CrossFit are hers too: place them where she would do them."} Tabata, CrossFit and long dance sessions are leg load and impact next to runs and leg days.`,
-    "- Give every loaded main lift a line in the block, A's as well as B's.",
-    `- Use lifts from her library by id so her history stays attached. A lift she has never logged goes in without an id, at most ${input.maxNew} of those.`,
-    "",
-    "STEP 2. The days (submit_week), once the block is accepted.",
     `- Every date from ${input.from} to ${input.to} gets at least one entry, in date order. An entry is one session: strength, run, activity, or rest. An activity names one of her activities.`,
     `- A day can hold two sessions, and her week needs some: give them as two entries with the same date, in the order she should do them, each with its own purpose. Put the session the day is built around first unless there's a reason not to, and say it. A rest day is one entry, alone. Never two runs or two strength sessions on a day.`,
     input.week
@@ -1020,15 +1044,77 @@ export function weekPrompt(input: {
     "- A lift gets a one-line reason the first time it appears and whenever its dose changes, from her record: why this lift, why here, or why this load. Leave it off when there is nothing new to say. A reason that only names the muscle teaches her nothing.",
     "- Care (ankle work, knee PT, run prep and cool-down) goes on the day where it does a job, by name from her care shelf. Don't list a drill as a lift when the care routine that day already has it.",
     "- Nothing about food, protein, fuelling or hydration.",
-    "",
-    "How it reads: write to her as \"you\", plainly, the way a good human coach would. Nothing she already knows (what lifting does on her medication), no slang or metaphor, no cheering, no em-dash contrast lines, never \"honest\" or \"actually\".",
-    "",
+  ];
+}
+
+const HOW_IT_READS =
+  "How it reads: write to her as \"you\", plainly, the way a good human coach would. Nothing she already knows (what lifting does on her medication), no slang or metaphor, no cheering, no em-dash contrast lines, never \"honest\" or \"actually\".";
+
+function limits(input: PromptInput): string[] {
+  return [
     "Limits. The check enforces these, and anything that breaks one comes back to you:",
     "- Nothing that is on hold in her sheet.",
     `- Strength sessions at least ${input.minDays} days apart, counting her last one, and ${input.strengthPerWeek} per week.`,
     `- A leg lift's load does not go up without a same-or-steadier stairs answer from her latest full session. ${input.stairsOk ? "That answer is in." : "That answer is missing or was shakier, so this week's leg lifts stay at the plan's current targets."}`,
     "- This week, no load more than one step above the plan's current target, and no load above where her last effort answer allows.",
+  ];
+}
+
+/** The coach's instructions for designing a block and writing its days. Copy: Claude's draft. */
+export function weekPrompt(input: PromptInput): string {
+  return [
+    `Design her next training block, then write her days for ${input.from} through ${input.to}. Today is ${input.today}. What you write is what she will see each day, in place of the fixed rotation.`,
+    "",
+    "She wants to be coached the way a serious endurance program coaches an athlete: every discipline planned together, each session with a purpose and an effort target, and the plan moving forward week to week. The current plan is where you start from. You are not bound to keep it.",
+    "",
+    "Before you write, read what is above: her sheet (what to plan around and what is on hold), the current plan and its rules, your last review of it, her runs, her other activity, and three shelves (her library of lifts with the last numbers and effort answers on record, her activities, her care shelf). Go to the tools for anything else, and for the full history of any lift you intend to load.",
+    "",
+    ...READ_RECORD,
+    "",
+    "STEP 1. The block (submit_block).",
+    `- Three to five weeks starting Monday ${input.blockStart}, with one aim she can measure at the end.`,
+    `- Name the main lifts the block is measured by and give each a target for every week. Her plan steps a lift only after ${input.exposures} sessions at a load with the top of the rep range reached and 2–3 reps left, and she confirms each step. A lift done once a week therefore holds a load ${input.exposures} weeks before it moves. A leg lift's rise also waits on the stairs answer, so write that gate. By the last week, the block should look different from the first.`,
+    "- Decide what changes from the current plan: a lift swapped, promoted from optional, added, or dropped. Your last review named changes. Make each one here, or say in the block's changes why not.",
+    "- Give running one line for each week in minutes (time on feet), with an effort target. Running is back in. Build from her recent runs and next-morning scores, and progress by time on feet and how the knee answers the next morning.",
+    `- Give aerobic work that isn't running one line for each week: what, how long, how hard (effort out of 10). Build it from the activities she named as hers (cycling, swimming, rowing, walking, hiking are the aerobic ones), every week. ${input.week?.countsAs ? "Dance, climbing, Tabata and CrossFit are hers too, and she has said where they sit in her week (below, with her week). Use them where they serve the block." : "Dance, climbing, Tabata and CrossFit are hers too: place them where she would do them."} Tabata, CrossFit and long dance sessions are leg load and impact next to runs and leg days.`,
+    "- Give every loaded main lift a line in the block, A's as well as B's.",
+    `- Use lifts from her library by id so her history stays attached. A lift she has never logged goes in without an id, at most ${input.maxNew} of those.`,
+    "",
+    "STEP 2. The days (submit_week), once the block is accepted.",
+    ...dayRules(input),
+    "",
+    HOW_IT_READS,
+    "",
+    ...limits(input),
     "",
     "Hand in the block with submit_block, then the days and your note to her with submit_week. If either comes back with problems, fix those and submit again. When both are accepted, you are done.",
+  ].join("\n");
+}
+
+/** The coach's instructions for rewriting the rest of the week after a session,
+ *  a miss or her change. The block stays as it is. Copy: Claude's draft. */
+export function rewritePrompt(input: PromptInput & { what: string; planned: string; done: string }): string {
+  return [
+    `${input.what} Rewrite her days for ${input.from} through ${input.to} from the block you set; the block stays as it is. Today is ${input.today}. What you write replaces what the plan has for those days, and she sees each change marked with your reason.`,
+    "",
+    "What the plan has for those days now:",
+    input.planned,
+    "",
+    "What she has done this week:",
+    input.done,
+    "",
+    "Change only what the new information calls for. Keep everything else exactly as it is: the same sessions on the same days, with the same lifts, loads and reasons. When nothing calls for a change, hand the days back as they are.",
+    "Each entry that differs from what the plan has on its date says why in changeWhy: one line from her record, the way a coach writes in the margin. On a date that loses a session, the entry that stays carries the reason.",
+    "",
+    ...READ_RECORD,
+    "",
+    "Writing the days:",
+    ...dayRules(input),
+    "",
+    HOW_IT_READS,
+    "",
+    ...limits(input),
+    "",
+    "Hand in the days with submit_week. Your note says in a sentence or two what changed and why, or that nothing needed to. If they come back with problems, fix those and submit again. When they are accepted, you are done.",
   ].join("\n");
 }
