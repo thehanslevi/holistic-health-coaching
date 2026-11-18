@@ -1,4 +1,5 @@
 import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
+import { ACTIVITIES, activitiesText, careNames, careText } from "@/lib/activities";
 import { runCoach, type CoachRun } from "@/lib/coach-run";
 import { COACH_REVIEW_TOOLS } from "@/lib/coach-tools";
 import { todayISO } from "@/lib/day";
@@ -9,10 +10,14 @@ import { isStrengthLog } from "@/lib/schedule";
 import { supabase } from "@/lib/supabase";
 import { isSessionLog, type LogRow, type SessionLogData } from "@/lib/types";
 import {
+  BLOCK_DRAFT_SCHEMA,
   WEEK_DRAFT_SCHEMA,
+  checkBlock,
   checkWeek,
+  mondayOfISO,
   problemsText,
   weekPrompt,
+  type BlockDraft,
   type CheckContext,
   type Hold,
   type LiftFacts,
@@ -20,23 +25,27 @@ import {
   type WeekDraft,
 } from "@/lib/week-plan";
 
-// The coach writes the plan; the check decides whether she sees it.
+// The coach designs the block and writes the days; the check decides whether
+// she sees them.
 //
 // Same coach, model and read tools as the brief and the program review, plus
-// one tool: submit_week. Every submission is checked (src/lib/week-plan.ts) and
-// a plan with problems goes straight back to the coach with the list, inside
-// the same run. This module reads her data and writes nothing: saving an
-// accepted plan is the caller's job.
+// two tools: submit_block and submit_week. Every submission is checked
+// (src/lib/week-plan.ts) and one with problems goes straight back to the coach
+// with the list, inside the same run. This module reads her data and writes
+// nothing: saving what was accepted is the caller's job.
 
 export type WeekResult = {
-  /** The last plan that passed the check, or null if none did. */
+  block: BlockDraft | null;
+  /** The last days that passed the check, or null if none did. */
   accepted: WeekDraft | null;
-  /** The last plan handed in, passed or not. */
+  /** The last days handed in, passed or not. */
   last: WeekDraft | null;
-  /** What was wrong with `last` (empty when it was accepted). */
+  /** What was wrong with the last thing handed in (empty when it was accepted). */
   problems: Problem[];
-  /** How many times the coach handed a plan in. */
-  attempts: number;
+  /** How many times the coach handed in a block, and days. */
+  attempts: { block: number; week: number };
+  /** Every list of problems the check sent back, in order. */
+  sentBack: string[];
   /** The coach's few sentences to her about the plan. */
   note: string;
   ctx: CheckContext;
@@ -51,11 +60,12 @@ export function holdsText(holds: Hold[]): string {
 export async function writeWeek(input: { from: string; to: string; holds: Hold[]; maxNewLifts?: number }): Promise<WeekResult> {
   const db = supabase();
   const today = todayISO();
-  const [sessions, { config }, logsRes, phaseRes] = await Promise.all([
+  const [sessions, { config }, logsRes, phaseRes, reviewRes] = await Promise.all([
     getResolvedProgram(),
     getActivePlanConfig(),
     db.from("hrl_logs").select("id, logged_at, kind, session_key, data, created_at").order("logged_at", { ascending: true }),
     db.from("hrl_phases").select("started_on, activated_on").eq("status", "active").maybeSingle(),
+    db.from("hrl_briefs").select("brief_date, content").eq("kind", "program_review").order("brief_date", { ascending: false }).limit(1),
   ]);
   if (logsRes.error) throw new Error(logsRes.error.message);
   const logs = (logsRes.data ?? []) as LogRow[];
@@ -79,43 +89,88 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
   const ctx: CheckContext = {
     from: input.from,
     to: input.to,
+    blockStart: mondayOfISO(input.from),
     holds: input.holds,
     minDaysBetweenStrength: Math.max(1, Math.ceil(config.schedule.minHoursBetween / 24)),
     lastStrengthDate: lastStrength,
     stairsOk: stairs === "same" || stairs === "steadier",
     library: facts,
+    activities: ACTIVITIES.map((a) => a.name),
+    care: careNames(),
     maxNewLifts: input.maxNewLifts ?? 2,
+    block: null,
   };
 
+  let block: BlockDraft | null = null;
   let accepted: WeekDraft | null = null;
   let last: WeekDraft | null = null;
   let problems: Problem[] = [];
-  let attempts = 0;
+  const attempts = { block: 0, week: 0 };
+  const sentBack: string[] = [];
+
+  const submitBlock = betaTool({
+    name: "submit_block",
+    description: "Hand in the block. It is checked against her sheet at once. Returns 'Accepted', or the list of problems to fix before you submit again.",
+    inputSchema: BLOCK_DRAFT_SCHEMA,
+    run: async (args) => {
+      attempts.block += 1;
+      const draft = args as unknown as BlockDraft;
+      problems = checkBlock(draft, ctx);
+      if (!problems.length) {
+        block = draft;
+        ctx.block = draft;
+        return "Accepted. Now write the days and hand them in with submit_week.";
+      }
+      sentBack.push(`block ${attempts.block}:\n${problemsText(problems)}`);
+      return `Not accepted. Fix these and submit the block again:\n${problemsText(problems)}`;
+    },
+  });
+
   const submitWeek = betaTool({
     name: "submit_week",
-    description:
-      "Hand in the plan for the dates asked for. It is checked against her sheet at once. Returns 'Accepted', or the list of problems to fix before you submit again.",
+    description: "Hand in the days for the dates asked for, after the block is accepted. They are checked against her sheet and the block at once. Returns 'Accepted', or the list of problems to fix before you submit again.",
     inputSchema: WEEK_DRAFT_SCHEMA,
     run: async (args) => {
-      attempts += 1;
+      if (!ctx.block) return "Not accepted. Hand in the block with submit_block first.";
+      attempts.week += 1;
       last = args as unknown as WeekDraft;
       problems = checkWeek(last, ctx);
       if (!problems.length) {
         accepted = last;
         return "Accepted. Now reply to her.";
       }
-      return `Not accepted. Fix these and submit again:\n${problemsText(problems)}`;
+      sentBack.push(`days ${attempts.week}:\n${problemsText(problems)}`);
+      return `Not accepted. Fix these and submit the days again:\n${problemsText(problems)}`;
     },
   });
 
+  const review = reviewRes.data?.[0];
   const run = await runCoach({
-    tools: [...COACH_REVIEW_TOOLS, submitWeek],
+    tools: [...COACH_REVIEW_TOOLS, submitBlock, submitWeek],
     // Per request, thinking and the plan together. Above ~21,000 the SDK
     // refuses a non-streaming request outright.
     maxTokens: 20000,
-    prompt: weekPrompt({ from: input.from, to: input.to, today, minDays: ctx.minDaysBetweenStrength, maxNew: ctx.maxNewLifts, stairsOk: ctx.stairsOk }),
-    extraContext: [holdsText(input.holds), libraryText(library)].join("\n\n"),
+    // Reading, a block, the days, and room for each to come back once or twice.
+    maxIterations: 24,
+    prompt: weekPrompt({
+      from: input.from,
+      to: input.to,
+      today,
+      blockStart: ctx.blockStart,
+      minDays: ctx.minDaysBetweenStrength,
+      maxNew: ctx.maxNewLifts,
+      stairsOk: ctx.stairsOk,
+    }),
+    extraContext: [
+      holdsText(input.holds),
+      review?.content ? `YOUR LAST REVIEW OF THE CURRENT PLAN (${review.brief_date}). Where it says running is out, that has changed: she has since put running back in.\n${review.content}` : "",
+      libraryText(library),
+      activitiesText(),
+      careText(),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
   });
 
-  return { accepted, last, problems: accepted === last ? [] : problems, attempts, note: run.text, ctx, run };
+  return { block, accepted, last, problems: accepted && accepted === last ? [] : problems, attempts, sentBack, note: run.text, ctx, run };
 }

@@ -46,6 +46,7 @@ export async function runCoach({
   tools,
   maxTokens = 16000,
   extraContext,
+  maxIterations = 12,
 }: {
   prompt: string;
   tools: CoachToolset;
@@ -58,6 +59,8 @@ export async function runCoach({
   maxTokens?: number;
   /** Surface-specific context appended after the shared core. */
   extraContext?: string;
+  /** Model turns allowed, tool calls included. */
+  maxIterations?: number;
 }): Promise<CoachRun> {
   const core = await buildCoachCore();
   const context = extraContext ? `${core}\n\n${extraContext}` : core;
@@ -85,7 +88,7 @@ export async function runCoach({
     thinking: { type: "adaptive" },
     output_config: { effort: "high" },
     tools: wrapped,
-    max_iterations: 12,
+    max_iterations: maxIterations,
     system: [
       {
         // Stable prefix — byte-identical with the chat route, so these surfaces

@@ -347,7 +347,9 @@ const getProgram = betaTool({
         `Weekly targets — these are RATES PER WEEK, not a count for any fixed window. Scale them yourself to whatever span you're judging:`,
         `  • ${t.strength} strength sessions/week, at least ${t.minHoursBetweenStrength} hours apart`,
         `  • Easy aerobic work: counted, no weekly target`,
-        `  • ${t.run} run progression/week${t.run === 0 ? " (runs are paused in this phase)" : ""}`,
+        t.run === 0
+          ? `  • Running: back in (her decision, Nov 18, 2026). No weekly quota; plan runs from her run history and next-morning scores`
+          : `  • ${t.run} run progression/week`,
         `  • ${t.recovery} complete recovery day/week — one, not two; more than one full rest day reads as under-training, not extra recovery. PT/joint-prep throughout`,
         ``,
         `Judging pace: count what she ACTUALLY logged over the span you care about (query_logs) and compare to the weekly rate scaled to that span. Example: ${t.strength}/week is about ${Math.round((t.strength * 10) / 7)} across 10 days, so ${Math.round((t.strength * 10) / 7)} strength sessions in 10 days is on pace — NOT "over." Never read a target as a raw count against a mismatched window.`,

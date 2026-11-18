@@ -9,13 +9,13 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { writeWeek } from "@/lib/week-writer";
-import { weekText, type Hold } from "@/lib/week-plan";
+import { blockText, weekText, type Hold } from "@/lib/week-plan";
 
 // DRAFT holds, for this dry run only. Taken from her profile's knee constraint
-// (2026-11-10) and the current plan's own design notes. These belong in her
-// sheet, where she can change them; they are here until that exists.
+// and the current plan's own design notes. These belong in her sheet, where she
+// can change them; they are here until that exists. Running came off this list
+// on 2026-11-18, by her decision.
 const DRAFT_HOLDS: Hold[] = [
-  { label: "Running", pattern: "\\b(run|runs|running|jog|jogging)\\b", reason: "her sheet keeps running out while ordinary stair descent still feels shaky" },
   { label: "The stair stepper", pattern: "stair.?(stepper|master|climber|mill)", reason: "out while ordinary stair descent still feels shaky" },
   { label: "Loaded step-downs", pattern: "step.?downs?", reason: "out while ordinary stair descent still feels shaky" },
   { label: "Single-leg pressing", pattern: "single.?leg (leg )?press", reason: "the current plan keeps leg pressing on both legs for the left quad" },
@@ -42,12 +42,14 @@ writeFileSync(
       to,
       seconds,
       attempts: result.attempts,
+      sentBack: result.sentBack,
+      block: result.block,
       accepted: result.accepted,
       last: result.last,
       problems: result.problems,
       note: result.note,
-      check: { ...result.ctx, library: undefined },
-      lookups: result.run.lookups.map((l) => ({ name: l.name, input: l.name === "submit_week" ? "(plan)" : l.input, result: l.name === "submit_week" ? l.result : undefined })),
+      check: { ...result.ctx, library: undefined, block: undefined },
+      lookups: result.run.lookups.map((l) => ({ name: l.name, input: l.name.startsWith("submit_") ? "(plan)" : l.input })),
       model: result.run.model,
     },
     null,
@@ -56,7 +58,11 @@ writeFileSync(
 );
 
 const plan = result.accepted ?? result.last;
-console.log(`${seconds}s · ${result.attempts} submission(s) · ${result.accepted ? "accepted" : "NOT accepted"} · ${result.run.lookups.length} tool calls · saved ${file}\n`);
+console.log(
+  `${seconds}s · block handed in ${result.attempts.block}×, days ${result.attempts.week}× · ${result.accepted ? "accepted" : "NOT accepted"} · ${result.run.lookups.length} tool calls · saved ${file}\n`,
+);
+if (result.sentBack.length) console.log(`SENT BACK BY THE CHECK:\n${result.sentBack.join("\n")}\n`);
+if (result.block) console.log(`${blockText(result.block)}\n`);
 if (plan) console.log(weekText(plan));
 if (result.problems.length) console.log(`\nSTILL WRONG:\n${result.problems.map((p) => `- ${p.message}`).join("\n")}`);
 console.log(`\nCOACH: ${result.note}`);

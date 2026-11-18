@@ -430,8 +430,8 @@ export const ROLLING_TARGETS = {
   strength: 2,
   // No easy-aerobic target: Hannah removed it on 2026-11-12. Aerobic work is
   // counted on the week card, not measured against a quota.
-  /** Run progressions per week. Zero in the restart: runs stay out until ordinary
-   *  stair descent feels steady, and come back through the coach, not a quota. */
+  /** Run progressions per week. Zero = no quota, not "no running": she put
+   *  running back in on 2026-11-18, and runs are planned by the coach. */
   run: 0,
   /** Complete physical recovery days per week — exactly one. */
   recovery: 1,
@@ -443,7 +443,7 @@ export const ROLLING_TARGETS = {
 
 /** One-paragraph description of this phase's model, for the coach. */
 export const PHASE_MODEL_SUMMARY =
-  "Full-body A/B: alternate Workout A and Workout B, two strength sessions a week, at least 48 hours apart, ~45–60 minutes. The first four lifts are the core session; the last two are optional. Weights are first-session trial ranges. H1 is the home fallback — it counts toward the two weekly sessions but never advances progression. Runs stay paused while stair descent feels shaky.";
+  "Full-body A/B: alternate Workout A and Workout B, two strength sessions a week, at least 48 hours apart, ~45–60 minutes. The first four lifts are the core session; the last two are optional. Weights are first-session trial ranges. H1 is the home fallback — it counts toward the two weekly sessions but never advances progression. Running is back in (her decision, Nov 18, 2026).";
 
 /** Sequencing rules the coach applies when recommending the next session. */
 export const ROLLING_RULES: string[] = [
@@ -454,7 +454,7 @@ export const ROLLING_RULES: string[] = [
   "Working-set counts stay as written for the first two weeks. Progress a lift by the smallest practical weight step only after the top of its rep range at ~2–3 reps in reserve across two exposures, with no worse symptoms — and for lower-body lifts, a same or steadier next-morning stairs answer. She confirms every change. No training to failure, no automatic extra sets.",
   "If even a light leg-press warm-up feels unreliable, she skips it and records why.",
   "No loaded step-downs or single-leg pressing in this plan. No overhead pressing while end-range shoulder pain persists; press in comfortable ranges, swap the pulldown for a seated row if reaching overhead hurts, and pressing may be omitted if grip and range changes don't make it comfortable.",
-  "Running, the stair stepper and loaded step-downs stay out while ordinary stair descent still feels shaky.",
+  "The stair stepper and loaded step-downs stay out while ordinary stair descent still feels shaky. Running is back in (her decision, Nov 18, 2026).",
   "H1 (home fallback) counts once toward the weekly two and never advances progression.",
 ];
 
