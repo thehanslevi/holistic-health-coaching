@@ -34,6 +34,14 @@ export type LibraryEntry = {
   lastSet: string | null;
   lastWeightLb: number | null;
   bestWeightLb: number | null;
+  /** Her most recent reps-left answer for this lift (5 = "5+", -1 = form broke). */
+  lastRir: number | null;
+  lastRirDate: string | null;
+  /** A session after `lastDate` recorded the lift (an effort answer, a planned
+   *  dose) but saved no sets: it was done, the numbers are missing. */
+  setsMissingOn: string | null;
+  /** Assisted lifts: the least and most assistance she has logged. */
+  assistRange: { least: number; most: number } | null;
 };
 
 const regionFromId = (id: string): Exercise["region"] | undefined =>
@@ -78,6 +86,10 @@ export function buildLibrary(input: {
           lastSet: null,
           lastWeightLb: null,
           bestWeightLb: null,
+          lastRir: null,
+          lastRirDate: null,
+          setsMissingOn: null,
+          assistRange: null,
         };
         byId.set(ex.id, entry);
       }
@@ -96,7 +108,20 @@ export function buildLibrary(input: {
     .sort((a, b) => a.logged_at.localeCompare(b.logged_at) || a.created_at.localeCompare(b.created_at));
   for (const row of sorted) {
     const data = row.data as SessionLogData;
-    for (const [id, sets] of setsByExercise(data.sets)) {
+    const bySets = setsByExercise(data.sets);
+    // Effort answers and records with no sets: the Nov 16 save lost sets that
+    // were done (a leg press with a reps-left answer and nothing else).
+    for (const [id, record] of Object.entries(data.exercises ?? {})) {
+      const entry = byId.get(id);
+      if (!entry || record?.skipped) continue;
+      if (typeof record?.rir === "number") {
+        entry.lastRir = record.rir;
+        entry.lastRirDate = row.logged_at;
+      }
+      const filled = (bySets.get(id) ?? []).some((s) => s.entry.reps || s.entry.weight || s.entry.duration || s.entry.assistWeight);
+      if (!filled && typeof record?.rir === "number") entry.setsMissingOn = row.logged_at;
+    }
+    for (const [id, sets] of bySets) {
       const filled = sets.filter((s) => s.entry.reps || s.entry.weight || s.entry.duration || s.entry.assistWeight);
       if (!filled.length) continue;
       let entry = byId.get(id);
@@ -115,6 +140,10 @@ export function buildLibrary(input: {
           lastSet: null,
           lastWeightLb: null,
           bestWeightLb: null,
+          lastRir: null,
+          lastRirDate: null,
+          setsMissingOn: null,
+          assistRange: null,
         };
         byId.set(id, entry);
       }
@@ -122,6 +151,14 @@ export function buildLibrary(input: {
       const topLb = loadLb(top.entry);
       entry.sessions += 1;
       entry.lastDate = row.logged_at;
+      if (entry.setsMissingOn && entry.setsMissingOn <= row.logged_at) entry.setsMissingOn = null;
+      for (const s of filled) {
+        const a = Number(s.entry.assistWeight);
+        if (!Number.isFinite(a) || a <= 0) continue;
+        entry.assistRange = entry.assistRange
+          ? { least: Math.min(entry.assistRange.least, a), most: Math.max(entry.assistRange.most, a) }
+          : { least: a, most: a };
+      }
       entry.lastSet = setWords(top.entry) || null;
       entry.lastWeightLb = topLb > 0 ? topLb : null;
       if (topLb > 0 && topLb > (entry.bestWeightLb ?? 0)) entry.bestWeightLb = topLb;
@@ -142,6 +179,12 @@ export function libraryText(entries: LibraryEntry[]): string {
     if (e.plan) parts.push(`in the plan (${e.inPlan.join("/")}): ${e.plan.sets} × ${e.plan.reps} at ${e.plan.target}${e.plan.trial ? " (trial range)" : ""}`);
     parts.push(e.lastDate ? `last ${e.lastDate}: ${e.lastSet ?? "logged"} · ${e.sessions} session${e.sessions === 1 ? "" : "s"}` : "never logged");
     if (e.bestWeightLb && e.bestWeightLb !== e.lastWeightLb) parts.push(`heaviest ${e.bestWeightLb} lb`);
+    if (e.assistRange) parts.push(`assistance logged from ${e.assistRange.most} down to ${e.assistRange.least} lb (less is harder)`);
+    if (e.lastRir != null && e.lastRirDate) {
+      const left = e.lastRir < 0 ? "form broke" : e.lastRir >= 5 ? "5+ clean reps left" : `${e.lastRir} clean rep${e.lastRir === 1 ? "" : "s"} left`;
+      parts.push(`last effort answer ${e.lastRirDate}: ${left}`);
+    }
+    if (e.setsMissingOn) parts.push(`DONE on ${e.setsMissingOn} but the sets didn't save (weight unknown; ask her, don't call it skipped)`);
     return `- ${parts.join(" · ")}`;
   };
   return ["HER LIBRARY (every lift on record or in any plan; use the id in brackets):", ...entries.map(line)].join("\n");

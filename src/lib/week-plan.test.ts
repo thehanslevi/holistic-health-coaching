@@ -10,6 +10,7 @@ import {
   checkWeek,
   loadCeiling,
   mondayOfISO,
+  movementOf,
   targetHighLb,
   type BlockDraft,
   type CheckContext,
@@ -37,10 +38,15 @@ const ctx: CheckContext = {
     l1_leg_ext: { name: "Leg Extension (top 30° only)", region: "lower", lastWeightLb: 85 },
     u1_ohp: { name: "Barbell Overhead Press", region: "upper", lastWeightLb: 45 },
   },
-  activities: ["Yoga", "Dance", "Zone 2 bike", "Stair stepper", "Other"],
-  care: ["Run warm-up", "Ankle CARs", "Resisted TKE"],
+  activities: ["Yoga", "Dance", "Zone 2 bike", "Swim", "Walk", "Stair stepper", "Other"],
+  care: ["Run warm-up", "Ankle CARs", "Resisted TKE", "Knee PT circuit"],
   maxNewLifts: 2,
   block: null,
+  strengthPerWeek: 2,
+  loggedStrengthDates: ["2026-11-10", "2026-11-12"],
+  exposures: 2,
+  aerobicActivities: ["Zone 2 bike", "Swim", "Walk"],
+  careRoutines: { "Knee PT circuit": ["Resisted Clamshell", "Resisted TKE"], "Run warm-up": ["Brisk Walk", "Ankle CARs"] },
 };
 
 const lift = (over: Partial<PlannedLift> = {}): PlannedLift => ({
@@ -49,7 +55,7 @@ const lift = (over: Partial<PlannedLift> = {}): PlannedLift => ({
   sets: 2,
   reps: "8–10",
   target: "155–175 lb",
-  why: "First, while her legs are fresh; no working weight in this plan yet.",
+  why: "First, while your legs are fresh; no working weight in this plan yet.",
   core: true,
   ...over,
 });
@@ -63,8 +69,10 @@ const strength = (date: string, lifts: PlannedLift[] = [lift()]): PlannedDay => 
   purpose: "Two days after A.",
   lifts,
 });
-const draft = (days: PlannedDay[], over: Partial<WeekDraft> = {}): WeekDraft => ({ days, changes: [], ...over });
-const good = () => [strength("2026-11-18"), rest("2026-11-19"), rest("2026-11-20"), strength("2026-11-21", [lift({ why: undefined })]), rest("2026-11-22")];
+const bike = (date: string): PlannedDay => ({ date, discipline: "activity", activity: "Zone 2 bike", title: "Zone 2 bike", key: false, minutes: 40, purpose: "Aerobic work off the legs' hardest days.", detail: "40 min, HR under 140." });
+const NOTE = "This block finds your working weights. The pull-up comes in for the pulldown. Watch the stairs the morning after each leg day.";
+const draft = (days: PlannedDay[], over: Partial<WeekDraft> = {}): WeekDraft => ({ days, changes: [], note: NOTE, ...over });
+const good = () => [strength("2026-11-18"), rest("2026-11-19"), bike("2026-11-20"), strength("2026-11-21", [lift({ why: undefined })]), rest("2026-11-22")];
 const first = (lifts: PlannedLift[]) => [strength("2026-11-18", lifts), ...good().slice(1)];
 const rules = (d: WeekDraft, c: CheckContext = ctx) => checkWeek(d, c).map((p) => p.rule);
 
@@ -75,10 +83,11 @@ const block = (over: Partial<BlockDraft> = {}): BlockDraft => ({
   weeks: 4,
   lifts: [
     { exerciseId: "l1_leg_press", name: "Bilateral Leg Press", workout: "A and B", role: "The left quad's main loader.", byWeek: ["155–175 lb", "155–175 lb", "165–185 lb", "175–195 lb"], gate: "Stairs same or steadier the morning after a loaded day." },
-    { exerciseId: "u1_row", name: "Seated Machine Row", workout: "A", role: "Pulling strength toward the pull-up.", byWeek: ["75–85 lb", "80–90 lb", "85–95 lb", "85–95 lb"] },
-    { exerciseId: "u1_pullup", name: "Assisted Pull-Up", workout: "B", role: "The pull-up itself.", byWeek: ["44 lb assist", "44 lb assist", "40 lb assist", "40 lb assist"] },
+    { exerciseId: "u1_row", name: "Seated Machine Row", workout: "A", role: "Pulling strength toward the pull-up.", byWeek: ["75–85 lb", "75–85 lb", "80–90 lb", "80–90 lb"] },
+    { exerciseId: "u1_pullup", name: "Assisted Pull-Up", workout: "B", role: "The pull-up itself.", byWeek: ["50 lb assist", "50 lb assist", "44 lb assist", "44 lb assist"] },
   ],
-  running: ["One easy run, 15 min.", "Two easy runs, 15 min.", "Two easy runs, 20 min.", "Two easy runs, 20 min."],
+  running: ["One run, 25 min at RPE 3.", "Two runs, 25 min each at RPE 3.", "Two runs, 25 and 30 min at RPE 3.", "Two runs, 30 min each at RPE 3."],
+  aerobic: ["Zone 2 bike, 40 min, HR under 140.", "Zone 2 bike, 45 min, HR under 140.", "Zone 2 bike, 50 min, HR under 140.", "Swim, 40 min, RPE 3."],
   changes: [],
   ...over,
 });
@@ -99,7 +108,7 @@ test("every date must be there, once, in order", () => {
 
 test("a run day passes now that running is off the hold list", () => {
   const days = good();
-  days[1] = { date: "2026-11-19", discipline: "run", title: "Easy run", key: false, minutes: 20, purpose: "First run back.", detail: "20 min easy, flat.", care: [{ name: "Run warm-up", when: "before" }] };
+  days[1] = { date: "2026-11-19", discipline: "run", title: "Easy run", key: false, minutes: 20, purpose: "First run back.", detail: "20 min at RPE 3, flat.", care: [{ name: "Run warm-up", when: "before" }] };
   assert.deepEqual(rules(draft(days)), []);
 });
 
@@ -135,9 +144,9 @@ test("a held lift is caught as a lift and as a stand-in", () => {
 });
 
 test("strength sessions need two days between them, counting her last one", () => {
-  const days = [strength("2026-11-18"), strength("2026-11-19", [lift({ why: undefined })]), rest("2026-11-20"), rest("2026-11-21"), rest("2026-11-22")];
+  const days = [strength("2026-11-18"), strength("2026-11-19", [lift({ why: undefined })]), bike("2026-11-20"), rest("2026-11-21"), rest("2026-11-22")];
   assert.deepEqual(rules(draft(days)), ["spacing"]);
-  const one = [strength("2026-11-18"), rest("2026-11-19"), rest("2026-11-20"), rest("2026-11-21"), rest("2026-11-22")];
+  const one = [strength("2026-11-18"), rest("2026-11-19"), bike("2026-11-20"), rest("2026-11-21"), rest("2026-11-22")];
   assert.deepEqual(rules(draft(one), { ...ctx, lastStrengthDate: "2026-11-17" }), ["spacing"]);
 });
 
@@ -203,16 +212,15 @@ test("nothing about food", () => {
 test("the days are held to the block: no load above the week's target, no main lift left out", () => {
   const withBlock: CheckContext = { ...ctx, from: "2026-11-23", to: "2026-11-29", lastStrengthDate: "2026-11-21", stairsOk: true, block: block() };
   const row = (target: string) => lift({ exerciseId: "u1_row", name: "Seated Machine Row", reps: "10–12", target, why: "Row moves this week." });
-  const pull = lift({ exerciseId: "u1_pullup", name: "Assisted Pull-Up", reps: "4–6", target: "44 lb assist", why: "The pull-up itself." });
+  const pull = lift({ exerciseId: "u1_pullup", name: "Assisted Pull-Up", reps: "4–6", target: "50 lb assist", why: "The pull-up itself." });
   const week = (lifts: PlannedLift[]) => [
-    rest("2026-11-23"), rest("2026-11-24"), strength("2026-11-25", lifts), rest("2026-11-26"), rest("2026-11-27"), rest("2026-11-28"), rest("2026-11-29"),
+    rest("2026-11-23"), bike("2026-11-24"), strength("2026-11-25", lifts), rest("2026-11-26"), rest("2026-11-27"), rest("2026-11-28"), rest("2026-11-29"),
   ];
-  assert.deepEqual(rules(draft(week([lift(), row("80–90 lb"), pull])), withBlock), []);
-  const over = checkWeek(draft(week([lift(), row("85–95 lb"), pull])), withBlock);
-  // Above the block's target for the week, and above one step from today's plan.
-  assert.deepEqual(over.map((p) => p.rule), ["block", "load"]);
-  assert.match(over[0].message, /95 lb is above the block's week 2 target \(80–90 lb\)/);
-  const missing = checkWeek(draft(week([lift(), row("80–90 lb")])), withBlock);
+  assert.deepEqual(rules(draft(week([lift(), row("75–85 lb"), pull])), withBlock), []);
+  const over = checkWeek(draft(week([lift(), row("80–90 lb"), pull])), withBlock);
+  assert.deepEqual(over.map((p) => p.rule), ["block"]);
+  assert.match(over[0].message, /90 lb is above the block's week 2 target \(75–85 lb\)/);
+  const missing = checkWeek(draft(week([lift(), row("75–85 lb")])), withBlock);
   assert.deepEqual(missing.map((p) => p.rule), ["block"]);
   assert.match(missing[0].message, /Week 2 of the block leaves out its main lift: Assisted Pull-Up/);
 });
@@ -239,10 +247,10 @@ test("every main lift has a target for every week", () => {
 
 test("a block's targets rise one step a week at most, from no higher than today's ceiling", () => {
   const b = block();
-  b.lifts[1] = { ...b.lifts[1], byWeek: ["75–85 lb", "85–100 lb", "85–100 lb", "85–100 lb"] };
+  b.lifts[1] = { ...b.lifts[1], byWeek: ["75–85 lb", "75–85 lb", "85–100 lb", "85–100 lb"] };
   const problems = checkBlock(b, ctx);
   assert.deepEqual(problems.map((p) => p.rule), ["load"]);
-  assert.match(problems[0].message, /week 2: 100 lb is more than one 5 lb step above week 1's 85 lb/);
+  assert.match(problems[0].message, /week 3: 100 lb is more than one 5 lb step above week 2's 85 lb/);
   const high = block();
   high.lifts[0] = { ...high.lifts[0], byWeek: ["185 lb", "185 lb", "185 lb", "195 lb"] };
   assert.match(checkBlock(high, ctx)[0].message, /week 1: 185 lb is above 175 lb/);
@@ -262,4 +270,97 @@ test("a block where nothing moves is sent back; so is one with no running line p
   b.lifts = b.lifts.map((l) => ({ ...l, byWeek: Array(4).fill(l.byWeek[0]) }));
   assert.deepEqual(blockRules(b), ["static"]);
   assert.deepEqual(blockRules(block({ running: ["Two easy runs."] })), ["running"]);
+});
+
+// ─── Checks added after the Nov 18 review (33 confirmed problems) ─────────────
+
+test("a lift done once a week holds a load two weeks before it rises; assistance too", () => {
+  const b = block();
+  b.lifts[1] = { ...b.lifts[1], byWeek: ["75–85 lb", "80–90 lb", "80–90 lb", "85–95 lb"] };
+  const problems = checkBlock(b, ctx);
+  assert.deepEqual(problems.map((p) => p.rule), ["pace"]);
+  assert.match(problems[0].message, /week 2: rises after 1 week at 85 lb. Done once a week, it holds a load 2 weeks \(2 sessions\)/);
+  const pull = block();
+  pull.lifts[2] = { ...pull.lifts[2], byWeek: ["50 lb assist", "44 lb assist", "44 lb assist", "44 lb assist"] };
+  assert.deepEqual(blockRules(pull), ["pace"]);
+  // In both workouts it is done twice a week, so a week at a load is two sessions.
+  assert.deepEqual(blockRules(block()), []);
+});
+
+test("a block's running is in minutes, and it plans aerobic work besides running", () => {
+  assert.deepEqual(blockRules(block({ running: ["One run, 2 mi.", "Two runs.", "Two runs.", "Two runs."] })), ["running"]);
+  assert.deepEqual(blockRules(block({ aerobic: ["Bike.", "Bike.", "Bike.", "Bike."] })), ["aerobic"]);
+  assert.deepEqual(blockRules(block({ aerobic: ["Bike, 40 min, RPE 3."] })), ["aerobic"]);
+});
+
+test("the days hold a load for two sessions before it rises", () => {
+  const bench = (target: string, why?: string) => lift({ exerciseId: "r1_db_bench", name: "DB Bench", target, why });
+  const days = [strength("2026-11-18", [lift(), bench("25 lb per hand", "Pressing, neutral grip.")]), rest("2026-11-19"), bike("2026-11-20"), strength("2026-11-21", [lift({ why: undefined }), bench("30 lb per hand", "Up a step.")]), rest("2026-11-22")];
+  const problems = checkWeek(draft(days), ctx);
+  assert.deepEqual(problems.map((p) => p.rule), ["pace"]);
+  assert.match(problems[0].message, /goes up to 30 lb after 1 session at 25 lb/);
+});
+
+test("an effort answer under 2 reps left brings the next load down", () => {
+  const withRir: CheckContext = { ...ctx, library: { ...ctx.library, l1_leg_press: { ...ctx.library.l1_leg_press, lastRir: 1, lastWeightLb: null } } };
+  const problems = checkWeek(draft(good()), withRir);
+  assert.deepEqual(problems.map((p) => p.rule), ["load", "load"]);
+  assert.match(problems[0].message, /175 lb is above 155 lb \(her last session ended with 1 clean rep left, and her plan says to reduce/);
+  const low = [strength("2026-11-18", [lift({ target: "145–155 lb" })]), rest("2026-11-19"), bike("2026-11-20"), strength("2026-11-21", [lift({ target: "145–155 lb", why: undefined })]), rest("2026-11-22")];
+  assert.deepEqual(rules(draft(low), withRir), []);
+  const known = { ...ctx, library: { ...ctx.library, u1_row: { ...ctx.library.u1_row, lastRir: 0 } } };
+  assert.equal(loadCeiling(known.library.u1_row, true)?.lb, 80);
+});
+
+test("three strength sessions in a Monday–Sunday week are sent back, counting what's logged", () => {
+  const withMonday: CheckContext = { ...ctx, loggedStrengthDates: [...ctx.loggedStrengthDates, "2026-11-16"] };
+  const problems = checkWeek(draft(good()), withMonday);
+  assert.deepEqual(problems.map((p) => p.rule), ["weekly"]);
+  assert.match(problems[0].message, /The week of 2026-11-16 has 3 strength sessions \(2026-11-16, 2026-11-18, 2026-11-21, counting what she's logged\)/);
+});
+
+test("a stand-in has to be a different movement", () => {
+  const curl = (standIn: string) => lift({ exerciseId: undefined, name: "Leg Curl", target: "55–60 lb", why: "Hamstrings.", standIn: { name: standIn } });
+  assert.deepEqual(rules(draft(first([lift(), curl("Leg Curl")]))), ["standin"]);
+  assert.deepEqual(rules(draft(first([lift(), curl("Lying Leg Curl (machine)")]))), ["standin"]);
+  assert.deepEqual(rules(draft(first([lift(), curl("Swiss ball hamstring curl")]))), []);
+  assert.equal(movementOf("Seated Machine Row"), movementOf("Machine / Cable Row"));
+  assert.equal(movementOf("Barbell Romanian Deadlift"), movementOf("Romanian Deadlift (BB)"));
+  assert.equal(movementOf("Left Band Terminal Knee Extension"), movementOf("Resisted TKE"));
+});
+
+test("a drill in the day's care routine isn't listed again as a lift", () => {
+  const tke = lift({ exerciseId: undefined, name: "Left Band Terminal Knee Extension", target: "Light band", why: "Wakes the left quad." });
+  const days = first([tke, lift()]);
+  days[0] = { ...days[0], care: [{ name: "Knee PT circuit", when: "before" }] };
+  assert.deepEqual(rules(draft(days)), ["duplicate"]);
+});
+
+test("runs and aerobic days say how hard; runs are given in minutes", () => {
+  const run = (detail: string, minutes: number | null = 25): PlannedDay => ({ date: "2026-11-19", discipline: "run", title: "Easy run", key: true, minutes, purpose: "First run back.", detail });
+  const days = (d: PlannedDay) => [good()[0], d, ...good().slice(2)];
+  assert.deepEqual(rules(draft(days(run("25 min easy, conversational.")))), ["effort"]);
+  assert.deepEqual(rules(draft(days(run("25 min, HR under 150.")))), []);
+  assert.deepEqual(rules(draft(days(run("25 min at 3/10.")))), []);
+  assert.deepEqual(rules(draft(days(run("25 min at 3/10.", null)))), ["minutes"]);
+  const noCap = good();
+  noCap[2] = { ...noCap[2], activity: "Swim", title: "Swim", detail: "40 min easy." };
+  assert.deepEqual(rules(draft(noCap)), ["effort"]);
+});
+
+test("a full week with no aerobic work besides running is sent back", () => {
+  const days = good();
+  days[2] = rest("2026-11-20");
+  const problems = checkWeek(draft(days), ctx);
+  assert.deepEqual(problems.map((p) => p.rule), ["aerobic"]);
+});
+
+test("her copy rules: written to her, nothing she knows, no slang, a short note", () => {
+  const voice = (why: string) => rules(draft(first([lift({ why })])));
+  assert.deepEqual(voice("Builds her quads."), ["voice"]);
+  assert.deepEqual(voice("Holds muscle on the medication."), ["voice"]);
+  assert.deepEqual(voice("The actual movement."), ["voice"]);
+  assert.deepEqual(voice("Start at 25 to learn the groove."), ["voice"]);
+  assert.deepEqual(rules(draft(good(), { note: "" })), ["note"]);
+  assert.deepEqual(rules(draft(good(), { note: "One. Two. Three. Four. Five." })), ["note"]);
 });

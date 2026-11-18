@@ -1,13 +1,14 @@
 import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
-import { ACTIVITIES, activitiesText, careNames, careText } from "@/lib/activities";
+import { ACTIVITIES, activitiesText, careNames, careShelf, careText } from "@/lib/activities";
 import { runCoach, type CoachRun } from "@/lib/coach-run";
 import { COACH_REVIEW_TOOLS } from "@/lib/coach-tools";
-import { todayISO } from "@/lib/day";
+import { daysAgoISO, todayISO } from "@/lib/day";
 import { buildLibrary, libraryText } from "@/lib/library";
 import { sessionModeOf } from "@/lib/log-view";
 import { getActivePlanConfig, getResolvedProgram } from "@/lib/program-server";
 import { isStrengthLog } from "@/lib/schedule";
 import { supabase } from "@/lib/supabase";
+import { activityText, runsText, type WatchWorkout } from "@/lib/training-history";
 import { isSessionLog, type LogRow, type SessionLogData } from "@/lib/types";
 import {
   BLOCK_DRAFT_SCHEMA,
@@ -60,13 +61,20 @@ export function holdsText(holds: Hold[]): string {
 export async function writeWeek(input: { from: string; to: string; holds: Hold[]; maxNewLifts?: number }): Promise<WeekResult> {
   const db = supabase();
   const today = todayISO();
-  const [sessions, { config }, logsRes, phaseRes, reviewRes] = await Promise.all([
+  const [sessions, { config }, logsRes, phaseRes, reviewRes, watchRes] = await Promise.all([
     getResolvedProgram(),
     getActivePlanConfig(),
     db.from("hrl_logs").select("id, logged_at, kind, session_key, data, created_at").order("logged_at", { ascending: true }),
     db.from("hrl_phases").select("started_on, activated_on").eq("status", "active").maybeSingle(),
     db.from("hrl_briefs").select("brief_date, content").eq("kind", "program_review").order("brief_date", { ascending: false }).limit(1),
+    db
+      .from("hrl_workouts")
+      .select("type, local_date, started_at, duration_s, avg_hr, distance_mi, log_id, status, activity:raw->>activity")
+      .gte("local_date", daysAgoISO(120))
+      .order("local_date", { ascending: false }),
   ]);
+  if (watchRes.error) throw new Error(watchRes.error.message);
+  const watch = (watchRes.data ?? []) as unknown as WatchWorkout[];
   if (logsRes.error) throw new Error(logsRes.error.message);
   const logs = (logsRes.data ?? []) as LogRow[];
 
@@ -74,7 +82,17 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
   const facts: Record<string, LiftFacts> = Object.fromEntries(
     library.map((e) => [
       e.id,
-      { name: e.name, region: e.region, loadType: e.loadType, increment: e.increment, planTarget: e.plan?.target ?? null, lastWeightLb: e.lastWeightLb },
+      // An effort answer from a session whose sets didn't save says nothing
+      // about the last logged weight, which came from an earlier session.
+      {
+        name: e.name,
+        region: e.region,
+        loadType: e.loadType,
+        increment: e.increment,
+        planTarget: e.plan?.target ?? null,
+        lastWeightLb: e.setsMissingOn ? null : e.lastWeightLb,
+        lastRir: e.lastRir,
+      },
     ]),
   );
 
@@ -84,7 +102,9 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
     .filter((r) => isSessionLog(r) && rotation.has((r.data as SessionLogData).sessionKey) && sessionModeOf(r.data as SessionLogData) === "full" && (!since || r.logged_at >= since))
     .sort((a, b) => b.logged_at.localeCompare(a.logged_at) || b.created_at.localeCompare(a.created_at))[0];
   const stairs = latestFull ? ((latestFull.data as SessionLogData).stairsNextAm ?? null) : null;
-  const lastStrength = logs.filter(isStrengthLog).map((r) => r.logged_at).sort().pop() ?? null;
+  const strengthDates = logs.filter(isStrengthLog).map((r) => r.logged_at).sort();
+  const lastStrength = strengthDates[strengthDates.length - 1] ?? null;
+  const { routines } = careShelf();
 
   const ctx: CheckContext = {
     from: input.from,
@@ -99,6 +119,11 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
     care: careNames(),
     maxNewLifts: input.maxNewLifts ?? 2,
     block: null,
+    strengthPerWeek: config.schedule.strengthPerWeek,
+    loggedStrengthDates: strengthDates,
+    exposures: Math.max(1, config.progression.exposures || 2),
+    aerobicActivities: ACTIVITIES.filter((a) => a.group === "aerobic").map((a) => a.name),
+    careRoutines: Object.fromEntries(routines.map((r) => [r.name, r.items])),
   };
 
   let block: BlockDraft | null = null;
@@ -137,7 +162,7 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
       problems = checkWeek(last, ctx);
       if (!problems.length) {
         accepted = last;
-        return "Accepted. Now reply to her.";
+        return "Accepted. You're done.";
       }
       sentBack.push(`days ${attempts.week}:\n${problemsText(problems)}`);
       return `Not accepted. Fix these and submit the days again:\n${problemsText(problems)}`;
@@ -160,10 +185,14 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
       minDays: ctx.minDaysBetweenStrength,
       maxNew: ctx.maxNewLifts,
       stairsOk: ctx.stairsOk,
+      strengthPerWeek: ctx.strengthPerWeek,
+      exposures: ctx.exposures,
     }),
     extraContext: [
       holdsText(input.holds),
       review?.content ? `YOUR LAST REVIEW OF THE CURRENT PLAN (${review.brief_date}). Where it says running is out, that has changed: she has since put running back in.\n${review.content}` : "",
+      runsText(logs, watch),
+      activityText(logs, watch, daysAgoISO(90)),
       libraryText(library),
       activitiesText(),
       careText(),
@@ -172,5 +201,6 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
       .join("\n\n"),
   });
 
-  return { block, accepted, last, problems: accepted && accepted === last ? [] : problems, attempts, sentBack, note: run.text, ctx, run };
+  const final = accepted as WeekDraft | null;
+  return { block, accepted, last, problems: final && final === last ? [] : problems, attempts, sentBack, note: final?.note ?? run.text, ctx, run };
 }

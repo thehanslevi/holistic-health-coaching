@@ -58,6 +58,8 @@ export type WeekDraft = {
   days: PlannedDay[];
   /** What changed from the current plan, and why. */
   changes: { what: string; why: string }[];
+  /** The coach's message to her about these days: four sentences at most. */
+  note: string;
 };
 
 export type BlockLift = {
@@ -81,8 +83,11 @@ export type BlockDraft = {
   startsOn: string;
   weeks: number;
   lifts: BlockLift[];
-  /** Running in each week of the block, first week first. */
+  /** Running in each week of the block, first week first, in minutes. */
   running: string[];
+  /** Aerobic work that isn't running (bike, swim, walk, a class), each week,
+   *  with how long and how hard. */
+  aerobic: string[];
   /** Structural changes from the current plan, and why. */
   changes: { what: string; why: string }[];
 };
@@ -99,6 +104,8 @@ export type LiftFacts = {
   planTarget?: string | null;
   /** Heaviest working set of her most recent session with this lift (lb). */
   lastWeightLb?: number | null;
+  /** Her most recent reps-left answer for the lift. */
+  lastRir?: number | null;
 };
 
 export type CheckContext = {
@@ -123,6 +130,16 @@ export type CheckContext = {
   maxNewLifts: number;
   /** The accepted block the days are written from. */
   block?: BlockDraft | null;
+  /** Strength sessions allowed per Monday–Sunday week. */
+  strengthPerWeek: number;
+  /** Strength sessions already logged (ISO dates), for the weekly count. */
+  loggedStrengthDates: string[];
+  /** Sessions at a load before it may rise (her plan says two). */
+  exposures: number;
+  /** Activities that count as aerobic work. */
+  aerobicActivities: string[];
+  /** Care routines and what is in them, for spotting the same drill twice. */
+  careRoutines: Record<string, string[]>;
 };
 
 export type Problem = { rule: string; message: string };
@@ -154,11 +171,36 @@ export function targetHighLb(target: string | null | undefined): number | null {
 const DEFAULT_STEP = { lower: 10, upper: 5, core: 5 } as const;
 const stepOf = (facts: LiftFacts | undefined) => facts?.increment ?? DEFAULT_STEP[facts?.region ?? "upper"];
 
+/** Lowest load named in a target ("155–175 lb" → 155). */
+export function targetLowLb(target: string | null | undefined): number | null {
+  if (!target || /assist|bodyweight|band/i.test(target)) return null;
+  const nums = (target.match(/\d+(?:\.\d+)?/g) ?? []).map(Number).filter((n) => Number.isFinite(n) && n > 0);
+  return nums.length ? Math.min(...nums) : null;
+}
+
+/** Assistance named in a target ("44 lb assist" → 44). */
+export function targetAssistLb(target: string | null | undefined): number | null {
+  if (!target || !/assist/i.test(target)) return null;
+  const m = target.match(/\d+(?:\.\d+)?/);
+  return m ? Number(m[0]) : null;
+}
+
 /** The most a lift may be loaded right now, or null when there's no number to hold it to. */
 export function loadCeiling(facts: LiftFacts, stairsOk: boolean): { lb: number; because: string } | null {
   if (facts.loadType && facts.loadType !== "external") return null;
   const planHigh = targetHighLb(facts.planTarget);
   const step = stepOf(facts);
+  // Her plan: fewer than 2 clean reps left → reduce.
+  if (facts.lastRir != null && facts.lastRir < 2) {
+    const left = facts.lastRir < 0 ? "form broke" : `${facts.lastRir} clean rep${facts.lastRir === 1 ? "" : "s"} left`;
+    if (facts.lastWeightLb != null) {
+      return { lb: facts.lastWeightLb - step, because: `her last session ended with ${left} at ${facts.lastWeightLb} lb, and her plan says to reduce` };
+    }
+    const low = targetLowLb(facts.planTarget);
+    if (low != null) {
+      return { lb: low, because: `her last session ended with ${left}, and her plan says to reduce: start at the bottom of ${facts.planTarget}` };
+    }
+  }
   if (planHigh != null) {
     if (facts.region === "lower" && !stairsOk) {
       return { lb: planHigh, because: `a leg lift stays at the plan's ${facts.planTarget} until the stairs answer is same or steadier` };
@@ -172,10 +214,43 @@ export function loadCeiling(facts: LiftFacts, stairsOk: boolean): { lb: number; 
 }
 
 // She asked for nothing on nutrition (2026-11-18).
+// Her copy rules (hrl-voice), the ones a pattern can catch.
+const VOICE: { re: RegExp; say: string }[] = [
+  { re: /\b(she|her|hers|herself)\b/i, say: "Write to her as \"you\", not about her." },
+  { re: /\bhonest(ly)?\b|\bactual(ly)?\b/i, say: "Leave out \"honest\" and \"actually\"." },
+  { re: /medication|wegovy|ozempic|glp-?1/i, say: "Don't remind her what lifting does on the medication; she knows." },
+  { re: /flying blind|the groove|crushing it|let'?s go|you'?ve got this|\blives\b/i, say: "No slang, metaphors or cheering." },
+  { re: /\s—\s.*\b(not|isn't|but)\b|\bisn'?t\b[^.]*\s—\s/i, say: "No em-dash contrast lines." },
+];
+
 const NUTRITION = /\b(protein|calories?|carbs?|carbohydrates?|macros?|meals?|meal-prep|snacks?|fuel(?:l?ing|ed)?|hydrat\w*|eat(?:ing|en)?|diet)\b/i;
 
 const liftKey = (l: { exerciseId?: string; name: string }) => l.exerciseId ?? `name:${l.name.trim().toLowerCase()}`;
 const sameLift = (a: { exerciseId?: string; name: string }, b: { exerciseId?: string; name: string }) => liftKey(a) === liftKey(b);
+
+function voiceProblems(texts: string[], where: string): Problem[] {
+  const out: Problem[] = [];
+  for (const v of VOICE) {
+    const hit = texts.find((t) => v.re.test(t ?? ""));
+    if (hit) out.push({ rule: "voice", message: `${where}: ${v.say} ("${hit.slice(0, 90)}")` });
+  }
+  return out;
+}
+
+/** "Seated Machine Row" and "Machine / Cable Row" are one movement; so are
+ *  "Barbell Romanian Deadlift" and "Romanian Deadlift (BB)". */
+export function movementOf(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/\(.*?\)/g, " ")
+    .replace(/terminal knee extension/g, "tke")
+    .replace(/\b(bb|db|barbell|dumbbell|machine|cable|seated|standing|lying|bilateral|neutral-grip|neutral|grip|left|right|band|banded|resisted|single|other|light|heavy|\/)\b/g, " ")
+    .replace(/[^a-z ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const EFFORT = /\bbpm\b|\bhr\b|heart rate|\brpe\b|\bzone ?\d\b|\bz\d\b|\d+\s*(?:\/|out of)\s*10\b/i;
 
 function compileHolds(holds: Hold[]) {
   return holds.map((h) => ({ ...h, re: new RegExp(h.pattern, "i") }));
@@ -226,13 +301,34 @@ export function checkBlock(block: BlockDraft, ctx: CheckContext): Problem[] {
       }
     }
     const step = stepOf(facts);
+    // A lift in one workout is done once a week, so holding a load for two
+    // sessions (her rule) means two weeks at it.
+    const perWeek = /\bA\b.*\bB\b|\bB\b.*\bA\b|\bboth\b/i.test(lift.workout ?? "") ? 2 : 1;
+    const holdWeeks = Math.max(1, Math.ceil(ctx.exposures / perWeek));
     let rises = false;
+    let heldSince = 0;
     for (let w = 1; w < highs.length; w++) {
       const prev = highs[w - 1];
       const cur = highs[w];
       if (prev == null || cur == null) continue;
-      if (cur > prev) rises = true;
-      if (cur > prev + step) add("load", `${at}, week ${w + 1}: ${cur} lb is more than one ${step} lb step above week ${w}'s ${prev} lb.`);
+      if (cur > prev) {
+        rises = true;
+        if (cur > prev + step) add("load", `${at}, week ${w + 1}: ${cur} lb is more than one ${step} lb step above week ${w}'s ${prev} lb.`);
+        if (w - heldSince < holdWeeks) {
+          add("pace", `${at}, week ${w + 1}: rises after ${w - heldSince} week${w - heldSince === 1 ? "" : "s"} at ${prev} lb. Done ${perWeek === 1 ? "once" : "twice"} a week, it holds a load ${holdWeeks} weeks (${ctx.exposures} sessions) before stepping.`);
+        }
+        heldSince = w;
+      }
+    }
+    // Assistance runs the other way: less is harder.
+    const assists = lift.byWeek.map(targetAssistLb);
+    let assistSince = 0;
+    for (let w = 1; w < assists.length; w++) {
+      const prev = assists[w - 1];
+      const cur = assists[w];
+      if (prev == null || cur == null || cur >= prev) continue;
+      if (w - assistSince < holdWeeks) add("pace", `${at}, week ${w + 1}: assistance drops after ${w - assistSince} week${w - assistSince === 1 ? "" : "s"} at ${prev} lb. Hold it ${holdWeeks} weeks first.`);
+      assistSince = w;
     }
     if (rises && facts?.region === "lower" && !lift.gate?.trim()) {
       add("gate", `${at}: a leg lift that rises needs its gate written (the stairs answer it waits on).`);
@@ -246,13 +342,23 @@ export function checkBlock(block: BlockDraft, ctx: CheckContext): Problem[] {
 
   if (!Array.isArray(block.running) || block.running.length !== weeks || block.running.some((r) => !r?.trim())) {
     add("running", `Give running one line for each of the ${weeks} weeks (say so plainly if a week has none).`);
+  } else {
+    const noMinutes = block.running.findIndex((r) => !/\bmin/i.test(r) && !/\bno run|none\b/i.test(r));
+    if (noMinutes >= 0) add("running", `Running, week ${noMinutes + 1}: give it in minutes (time on feet), with miles only as a guide.`);
+  }
+  if (!Array.isArray(block.aerobic) || block.aerobic.length !== weeks || block.aerobic.some((r) => !r?.trim())) {
+    add("aerobic", `Give aerobic work that isn't running one line for each of the ${weeks} weeks: what, how long, how hard.`);
+  } else {
+    const flat = block.aerobic.findIndex((r) => !EFFORT.test(r));
+    if (flat >= 0) add("aerobic", `Aerobic, week ${flat + 1}: say how hard (a heart-rate ceiling, a zone, or an effort out of 10).`);
   }
   for (const c of block.changes ?? []) {
     if (!c.what?.trim() || !c.why?.trim()) add("changes", "Each change needs what changed and why.");
   }
 
-  const words = [block.name, block.aim, ...(block.running ?? []), ...lifts.flatMap((l) => [l.role, l.gate ?? ""]), ...(block.changes ?? []).flatMap((c) => [c.what, c.why])];
+  const words = [block.name, block.aim, ...(block.running ?? []), ...(block.aerobic ?? []), ...lifts.flatMap((l) => [l.role, l.gate ?? ""]), ...(block.changes ?? []).flatMap((c) => [c.what, c.why])];
   if (words.some((w) => NUTRITION.test(w ?? ""))) add("nutrition", "Leave food, protein, fuelling and hydration out of the plan.");
+  out.push(...voiceProblems(words, "Block"));
 
   return out;
 }
@@ -281,6 +387,10 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
   const lastDose = new Map<string, string>();
   const newLifts = new Set<string>();
   const block = ctx.block ?? null;
+  /** lift key → the load it's at and how many sessions at it */
+  const level = new Map<string, { lb: number | null; assist: number | null; count: number }>();
+  const aerobic = new Set(ctx.aerobicActivities.map((n) => n.toLowerCase()));
+  const routines = new Map(Object.entries(ctx.careRoutines).map(([k, v]) => [k.toLowerCase(), v.map(movementOf)]));
   /** block week (0-based) → lift keys that showed up in it */
   const seenInWeek = new Map<number, Set<string>>();
   const texts: string[] = [];
@@ -302,10 +412,16 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
       else if (!activities.has(day.activity.trim().toLowerCase())) add("activity", `${where}: "${day.activity}" isn't in her activities. Use a listed name, or "Other" with the detail.`);
     }
     if ((day.discipline === "run" || day.discipline === "activity") && !day.detail?.trim()) add("detail", `${where}: say what to do.`);
+    const isAerobic = day.discipline === "activity" && aerobic.has(day.activity?.trim().toLowerCase() ?? "");
+    if ((day.discipline === "run" || isAerobic) && day.detail?.trim() && !EFFORT.test(`${day.detail} ${day.title}`)) {
+      add("effort", `${where}: say how hard (a heart-rate ceiling, a zone, or an effort out of 10). "Easy" alone isn't a target.`);
+    }
+    if (day.discipline === "run" && !day.minutes) add("minutes", `${where}: give the run in minutes (time on feet).`);
 
     for (const c of day.care ?? []) {
       if (!care.has(c.name?.trim().toLowerCase() ?? "")) add("care", `${where}: "${c.name}" isn't on her care shelf. Use a listed routine or item.`);
     }
+    const careMoves = (day.care ?? []).flatMap((c) => routines.get(c.name?.trim().toLowerCase() ?? "") ?? [movementOf(c.name ?? "")]);
 
     const lifts = day.lifts ?? [];
     if (day.discipline === "strength" && !lifts.length) add("lifts", `${where}: a strength session needs its lifts.`);
@@ -323,6 +439,13 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
       if (!(Number.isInteger(lift.sets) && lift.sets >= 1 && lift.sets <= 6)) add("sets", `${at}: sets must be a whole number from 1 to 6.`);
       if (!lift.reps?.trim()) add("reps", `${at}: reps are missing.`);
       if (!lift.target?.trim()) add("target", `${at}: the target is missing.`);
+      const move = movementOf(lift.name);
+      if (move && careMoves.includes(move)) add("duplicate", `${at}: the care before this session already has it. Drop one.`);
+      if (lift.standIn) {
+        if ((lift.standIn.exerciseId && lift.standIn.exerciseId === lift.exerciseId) || movementOf(lift.standIn.name) === move) {
+          add("standin", `${at}: the stand-in (${lift.standIn.name}) is the same movement. Give a different implement or machine that trains the same muscles, or leave it out.`);
+        }
+      }
 
       // A reason is owed the first time a lift appears and whenever its dose changes.
       const key = liftKey(lift);
@@ -341,6 +464,20 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
       lastDose.set(key, dose);
 
       const planned = targetHighLb(lift.target);
+      // Her plan: a load steps only after two sessions at it (assistance: drops).
+      const assist = targetAssistLb(lift.target);
+      const lv = level.get(key);
+      if (lv) {
+        const up = planned != null && lv.lb != null && planned > lv.lb;
+        const easier = assist != null && lv.assist != null && assist < lv.assist;
+        if ((up || easier) && lv.count < ctx.exposures) {
+          add("pace", `${at}: ${up ? `goes up to ${planned} lb` : `assistance drops to ${assist} lb`} after ${lv.count} session${lv.count === 1 ? "" : "s"} at ${up ? lv.lb : lv.assist} lb. Her plan steps a lift only after ${ctx.exposures} sessions at the top of the range, and she confirms it.`);
+        }
+        if (up || easier || (planned != null && lv.lb != null && planned < lv.lb)) level.set(key, { lb: planned, assist, count: 1 });
+        else lv.count += 1;
+      } else {
+        level.set(key, { lb: planned, assist, count: 1 });
+      }
       const inBlock = block?.lifts.find((b) => sameLift(b, lift));
       if (inBlock && blockWeek >= 0 && blockWeek < block!.weeks) {
         if (!seenInWeek.has(blockWeek)) seenInWeek.set(blockWeek, new Set());
@@ -389,6 +526,27 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
     }
   }
 
+  // Strength per Monday–Sunday week, counting what she's already logged.
+  const perWeek = new Map<string, string[]>();
+  const planned = days.filter((d) => d.discipline === "strength").map((d) => d.date);
+  for (const date of [...ctx.loggedStrengthDates.filter((d) => d < ctx.from), ...planned]) {
+    const wk = mondayOfISO(date);
+    perWeek.set(wk, [...(perWeek.get(wk) ?? []), date]);
+  }
+  for (const [wk, dates] of perWeek) {
+    if (wk < mondayOfISO(ctx.from) || dates.length <= ctx.strengthPerWeek) continue;
+    add("weekly", `The week of ${wk} has ${dates.length} strength sessions (${dates.join(", ")}${dates.some((d) => d < ctx.from) ? ", counting what she's logged" : ""}). Her plan has ${ctx.strengthPerWeek} a week.`);
+  }
+
+  // Aerobic work that isn't running, in every week the days mostly cover.
+  const fullWeeks = new Map<string, number>();
+  for (const d of days) fullWeeks.set(mondayOfISO(d.date), (fullWeeks.get(mondayOfISO(d.date)) ?? 0) + 1);
+  for (const [wk, n] of fullWeeks) {
+    if (n < 5) continue;
+    const has = days.some((d) => mondayOfISO(d.date) === wk && d.discipline === "activity" && aerobic.has(d.activity?.trim().toLowerCase() ?? ""));
+    if (!has) add("aerobic", `The week of ${wk} has no aerobic work besides running (bike, swim, walk, a class). Her plan is multi-discipline.`);
+  }
+
   // Spacing, counting her last real session.
   const strength = days.filter((d) => d.discipline === "strength").map((d) => d.date).sort();
   let prev = ctx.lastStrengthDate;
@@ -403,7 +561,15 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
     if (!c.what?.trim() || !c.why?.trim()) add("changes", "Each change needs what changed and why.");
     texts.push(c.what ?? "", c.why ?? "");
   }
+  const note = draft?.note?.trim() ?? "";
+  if (!note) add("note", "Write her the note: what these days are for, what's different, and the one thing to watch.");
+  else {
+    const sentences = note.split(/(?<=[.!?])\s+/).filter((x) => x.trim()).length;
+    if (sentences > 4) add("note", `The note runs ${sentences} sentences. Four at most, no list, no schedule restated.`);
+    texts.push(note);
+  }
   if (texts.some((t) => NUTRITION.test(t))) add("nutrition", "Leave food, protein, fuelling and hydration out of the plan.");
+  out.push(...voiceProblems(texts, "Copy she reads"));
 
   return out;
 }
@@ -424,6 +590,8 @@ export function blockText(block: BlockDraft): string {
   }
   lines.push("", "Running:");
   block.running.forEach((r, i) => lines.push(`  week ${i + 1}: ${r}`));
+  lines.push("", "Aerobic (not running):");
+  (block.aerobic ?? []).forEach((r, i) => lines.push(`  week ${i + 1}: ${r}`));
   if (block.changes.length) {
     lines.push("", "CHANGED FROM THE CURRENT PLAN:");
     for (const c of block.changes) lines.push(`- ${c.what} Why: ${c.why}`);
@@ -451,6 +619,7 @@ export function weekText(draft: WeekDraft): string {
     lines.push("CHANGED:");
     for (const c of draft.changes) lines.push(`- ${c.what} Why: ${c.why}`);
   }
+  if (draft.note) lines.push("", `NOTE TO HER: ${draft.note}`);
   return lines.join("\n");
 }
 
@@ -489,10 +658,11 @@ export const BLOCK_DRAFT_SCHEMA = {
         additionalProperties: false,
       },
     },
-    running: { type: "array", items: { type: "string" }, description: "Running in each week of the block, first week first: how many runs, how long, what kind." },
+    running: { type: "array", items: { type: "string" }, description: "Running in each week of the block, first week first: how many runs, how many minutes each, how hard (HR ceiling or effort out of 10). Miles only as a guide." },
+    aerobic: { type: "array", items: { type: "string" }, description: "Aerobic work that isn't running in each week, first week first: what (from her activities), how long, how hard (HR ceiling, zone, or effort out of 10)." },
     changes: { ...CHANGES_SCHEMA, description: "Structural changes from the current plan (a lift swapped, promoted, added, dropped), and why." },
   },
-  required: ["name", "aim", "startsOn", "weeks", "lifts", "running", "changes"],
+  required: ["name", "aim", "startsOn", "weeks", "lifts", "running", "aerobic", "changes"],
   additionalProperties: false,
 } as const;
 
@@ -563,42 +733,65 @@ export const WEEK_DRAFT_SCHEMA = {
       },
     },
     changes: { ...CHANGES_SCHEMA, description: "What these days change from the current plan that the block didn't already say. Empty when nothing." },
+    note: { type: "string", description: "Your message to her, written to her as 'you': what the block is for, what is different from the plan she had, and the one thing to watch. Four sentences at most. No list, no schedule restated." },
   },
-  required: ["days", "changes"],
+  required: ["days", "changes", "note"],
   additionalProperties: false,
 } as const;
 
 /** The coach's instructions for designing a block and writing its days. Copy: Claude's draft. */
-export function weekPrompt(input: { from: string; to: string; today: string; blockStart: string; minDays: number; maxNew: number; stairsOk: boolean }): string {
+export function weekPrompt(input: {
+  from: string;
+  to: string;
+  today: string;
+  blockStart: string;
+  minDays: number;
+  maxNew: number;
+  stairsOk: boolean;
+  strengthPerWeek: number;
+  exposures: number;
+}): string {
   return [
     `Design her next training block, then write her days for ${input.from} through ${input.to}. Today is ${input.today}. What you write is what she will see each day, in place of the fixed rotation.`,
     "",
-    "She wants to be coached the way a serious endurance program coaches an athlete: every discipline planned together, each session with a purpose, and the plan moving forward week to week. The current plan is where you start from. You are not bound to keep it.",
+    "She wants to be coached the way a serious endurance program coaches an athlete: every discipline planned together, each session with a purpose and an effort target, and the plan moving forward week to week. The current plan is where you start from. You are not bound to keep it.",
     "",
-    "Before you write: read her recent logs, her run history, and the history of any lift you intend to load. The context above has her sheet (what to plan around and what is on hold), the current plan, your last review of that plan, and three shelves: her library of lifts with the last numbers on record, her activities, and her care shelf.",
+    "Before you write, read what is above: her sheet (what to plan around and what is on hold), the current plan and its rules, your last review of it, her runs, her other activity, and three shelves (her library of lifts with the last numbers and effort answers on record, her activities, her care shelf). Go to the tools for anything else, and for the full history of any lift you intend to load.",
+    "",
+    "Read her record exactly:",
+    "- A lift marked DONE with sets that didn't save was done. It wasn't skipped and the session wasn't interrupted. Use its effort answer, and ask her for the weight in your note.",
+    "- An effort answer of 0 or 1 clean reps left means her plan reduces the next load.",
+    "- Her runs are listed with their next-morning scores. Cite the record as it is, the clean scores as well as the bad ones, and start running from what she has been doing lately.",
     "",
     "STEP 1. The block (submit_block).",
     `- Three to five weeks starting Monday ${input.blockStart}, with one aim she can measure at the end.`,
-    "- Name the main lifts the block is measured by and give each a target for every week. A target may rise one step a week at most. A leg lift's rise waits on the stairs answer, so write that gate. By the last week, the block should look different from the first.",
+    `- Name the main lifts the block is measured by and give each a target for every week. Her plan steps a lift only after ${input.exposures} sessions at a load with the top of the rep range reached and 2–3 reps left, and she confirms each step. A lift done once a week therefore holds a load ${input.exposures} weeks before it moves. A leg lift's rise also waits on the stairs answer, so write that gate. By the last week, the block should look different from the first.`,
     "- Decide what changes from the current plan: a lift swapped, promoted from optional, added, or dropped. Your last review named changes. Make each one here, or say in the block's changes why not.",
-    "- Give running one line for each week: how many runs, how long, what kind. Running is back in by her decision. Build it from her run history and her next-morning scores.",
+    "- Give running one line for each week in minutes (time on feet), with an effort target. Running is back in. Build from her recent runs and next-morning scores, and progress by time on feet and how the knee answers the next morning.",
+    "- Give aerobic work that isn't running one line for each week: what, how long, how hard (a heart-rate ceiling, a zone, or an effort out of 10). Choose from what she already does where it does the job.",
     `- Use lifts from her library by id so her history stays attached. A lift she has never logged goes in without an id, at most ${input.maxNew} of those.`,
     "",
-    `STEP 2. The days (submit_week), once the block is accepted.`,
-    `- One entry for every date from ${input.from} to ${input.to}: strength, run, activity, or rest. An activity day names one of her activities. Build around what her Watch and logs show she already does before bringing in something new.`,
+    "STEP 2. The days (submit_week), once the block is accepted.",
+    `- One entry for every date from ${input.from} to ${input.to}: strength, run, activity, or rest. An activity day names one of her activities.`,
+    `- ${input.strengthPerWeek} strength sessions per Monday–Sunday week, counting what she has already logged this week.`,
+    "- Every run and every aerobic activity day says how hard: a heart-rate ceiling, a zone, or an effort out of 10. \"Easy\" alone is not a target. Runs are given in minutes.",
+    "- Raise one thing at a time. A run going longer and a lower-body load going up do not land on consecutive days.",
     "- Mark the sessions the week is built around as key. The others support them.",
-    "- Each entry says in one line why it sits on that day. Check that line against the calendar you wrote: it has to be true of the days around it.",
-    "- A strength session lists its lifts in the order she should do them, with sets, reps and a target. Each main lift appears at or below its block target for that week. Give each core lift a stand-in for when the equipment is taken, and mark the lifts that stay when she is short on time as core.",
-    "- A lift gets a one-line reason the first time it appears and whenever its dose changes: why this lift, why here in the order, or why this load, from her record. Leave the reason off when there is nothing new to say.",
-    "- Care (ankle work, knee PT, run prep and cool-down) goes on the day where it does a job: before a run, before the leg press, after a long day on her feet. Use names from her care shelf. It is offered, never policed.",
+    "- Each entry says in one line why it sits on that day. Count the days before you write it: it has to be true of the calendar.",
+    "- A strength session lists its lifts in the order she should do them, with sets, reps and a target. Each main lift appears at or below its block target for that week. Mark the lifts that stay when she is short on time as core.",
+    "- A core lift gets a stand-in for when the equipment is taken: a different implement or machine that trains the same muscles, never the same movement. The stand-in for an overhead pull is a row, since reaching overhead is what her shoulder note is about.",
+    "- A lift gets a one-line reason the first time it appears and whenever its dose changes, from her record: why this lift, why here, or why this load. Leave it off when there is nothing new to say. A reason that only names the muscle teaches her nothing.",
+    "- Care (ankle work, knee PT, run prep and cool-down) goes on the day where it does a job, by name from her care shelf. Don't list a drill as a lift when the care routine that day already has it.",
     "- Nothing about food, protein, fuelling or hydration.",
+    "",
+    "How it reads: write to her as \"you\", plainly, the way a good human coach would. Nothing she already knows (what lifting does on her medication), no slang or metaphor, no cheering, no em-dash contrast lines, never \"honest\" or \"actually\".",
     "",
     "Limits. The check enforces these, and anything that breaks one comes back to you:",
     "- Nothing that is on hold in her sheet.",
-    `- Strength sessions at least ${input.minDays} days apart, counting her last one.`,
+    `- Strength sessions at least ${input.minDays} days apart, counting her last one, and ${input.strengthPerWeek} per week.`,
     `- A leg lift's load does not go up without a same-or-steadier stairs answer from her latest full session. ${input.stairsOk ? "That answer is in." : "That answer is missing or was shakier, so this week's leg lifts stay at the plan's current targets."}`,
-    "- This week, no load more than one step above the plan's current target for that lift. A lift coming back after a gap starts at or below its last logged load.",
+    "- This week, no load more than one step above the plan's current target, and no load above where her last effort answer allows.",
     "",
-    "Hand in the block with submit_block, then the days with submit_week. If either comes back with problems, fix those and submit again. Once both are accepted, reply to her in three or four sentences: what the block is for, what is different from the plan she had, and the one thing to watch. No list, and don't restate the schedule.",
+    "Hand in the block with submit_block, then the days and your note to her with submit_week. If either comes back with problems, fix those and submit again. When both are accepted, you are done.",
   ].join("\n");
 }
