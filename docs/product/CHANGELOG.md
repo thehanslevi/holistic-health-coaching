@@ -31,14 +31,10 @@ process / screen for a long time"; the label was "Saving…". Then "Deploy it".
   deployment hrl-hjcccbhwm; the live bundle has the new code. Coach prompt
   unchanged (f2af4e2a19e9). Not yet seen: a save from her phone, or a real
   repeated save reaching the server.
-- **Open:** the Nov 16 log has a leg press effort answer but no leg press
-  sets, and nothing for knee extension, RDL, row or calf raise. Waiting on
-  Hannah for what she did.
-
-## 2026-11-15 · v6.14 — Voice rewrite: ankle examples replaced (LIVE)
-
-Hannah: "Yes, change them", then "Deploy it".
-
+- **Resolved 2026-11-18:** the Nov 16 log is complete. She says it was an
+  incomplete circuit and the log is what she did; she didn't leg press. The
+  leg-press effort answer on that log (1 rep left, no sets) is stray and is
+  ignored wherever a lift has no sets that day.
 - **Changed in the voice rewrite guide (src/lib/voice.ts),** which rewrites
   every coach message and the brief. Two style examples used the right ankle;
   both now use neutral ones (Claude's wording):

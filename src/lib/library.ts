@@ -23,6 +23,8 @@ export type LibraryEntry = {
   loadBasis?: Exercise["loadBasis"];
   /** Smallest practical weight step, in lb. */
   increment?: number;
+  /** Assisted lifts: the assistance on her most recent session. */
+  lastAssistLb: number | null;
   /** Workouts in the current rotation that include it. */
   inPlan: SessionKey[];
   /** The current plan's prescription, when it is in the rotation. */
@@ -37,9 +39,6 @@ export type LibraryEntry = {
   /** Her most recent reps-left answer for this lift (5 = "5+", -1 = form broke). */
   lastRir: number | null;
   lastRirDate: string | null;
-  /** A session after `lastDate` recorded the lift (an effort answer, a planned
-   *  dose) but saved no sets: it was done, the numbers are missing. */
-  setsMissingOn: string | null;
   /** Assisted lifts: the least and most assistance she has logged. */
   assistRange: { least: number; most: number } | null;
 };
@@ -88,8 +87,8 @@ export function buildLibrary(input: {
           bestWeightLb: null,
           lastRir: null,
           lastRirDate: null,
-          setsMissingOn: null,
           assistRange: null,
+          lastAssistLb: null,
         };
         byId.set(ex.id, entry);
       }
@@ -109,17 +108,16 @@ export function buildLibrary(input: {
   for (const row of sorted) {
     const data = row.data as SessionLogData;
     const bySets = setsByExercise(data.sets);
-    // Effort answers and records with no sets: the Nov 16 save lost sets that
-    // were done (a leg press with a reps-left answer and nothing else).
+    // Her log is what she did (her words, 2026-11-18). An effort answer
+    // counts only on a lift with sets in that session: the Nov 16 log has a
+    // leg-press answer and no leg-press sets, and she didn't leg press that day.
     for (const [id, record] of Object.entries(data.exercises ?? {})) {
       const entry = byId.get(id);
-      if (!entry || record?.skipped) continue;
-      if (typeof record?.rir === "number") {
-        entry.lastRir = record.rir;
-        entry.lastRirDate = row.logged_at;
-      }
+      if (!entry || record?.skipped || typeof record?.rir !== "number") continue;
       const filled = (bySets.get(id) ?? []).some((s) => s.entry.reps || s.entry.weight || s.entry.duration || s.entry.assistWeight);
-      if (!filled && typeof record?.rir === "number") entry.setsMissingOn = row.logged_at;
+      if (!filled) continue;
+      entry.lastRir = record.rir;
+      entry.lastRirDate = row.logged_at;
     }
     for (const [id, sets] of bySets) {
       const filled = sets.filter((s) => s.entry.reps || s.entry.weight || s.entry.duration || s.entry.assistWeight);
@@ -142,8 +140,8 @@ export function buildLibrary(input: {
           bestWeightLb: null,
           lastRir: null,
           lastRirDate: null,
-          setsMissingOn: null,
           assistRange: null,
+          lastAssistLb: null,
         };
         byId.set(id, entry);
       }
@@ -151,7 +149,8 @@ export function buildLibrary(input: {
       const topLb = loadLb(top.entry);
       entry.sessions += 1;
       entry.lastDate = row.logged_at;
-      if (entry.setsMissingOn && entry.setsMissingOn <= row.logged_at) entry.setsMissingOn = null;
+      const assists = filled.map((s) => Number(s.entry.assistWeight)).filter((a) => Number.isFinite(a) && a > 0);
+      entry.lastAssistLb = assists.length ? Math.min(...assists) : entry.lastAssistLb;
       for (const s of filled) {
         const a = Number(s.entry.assistWeight);
         if (!Number.isFinite(a) || a <= 0) continue;
@@ -184,7 +183,6 @@ export function libraryText(entries: LibraryEntry[]): string {
       const left = e.lastRir < 0 ? "form broke" : e.lastRir >= 5 ? "5+ clean reps left" : `${e.lastRir} clean rep${e.lastRir === 1 ? "" : "s"} left`;
       parts.push(`last effort answer ${e.lastRirDate}: ${left}`);
     }
-    if (e.setsMissingOn) parts.push(`DONE on ${e.setsMissingOn} but the sets didn't save (weight unknown; ask her, don't call it skipped)`);
     return `- ${parts.join(" · ")}`;
   };
   return ["HER LIBRARY (every lift on record or in any plan; use the id in brackets):", ...entries.map(line)].join("\n");

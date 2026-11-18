@@ -27,7 +27,11 @@ const logs: LogRow[] = [
     l1_tor_rot_s1: { reps: "12" },
     x_goblet_squat_s1: { weight: "35", reps: "10" },
   }, { x_goblet_squat: { name: "Goblet Squat" } }),
-  session("2026-11-16", "A", { u1_bench_s1: { weight: "65", reps: "8" }, l1_leg_press_s1: {} }),
+  // Nov 16 as logged: bench done, a stray leg-press effort answer with no leg-press sets.
+  session("2026-11-16", "A", { u1_bench_s1: { weight: "65", reps: "8" }, l1_leg_press_s1: {} }, {
+    u1_bench: { name: "Barbell Bench Press", rir: -1 },
+    l1_leg_press: { name: "Bilateral Leg Press", rir: 1 },
+  }),
 ];
 
 const lib = buildLibrary({ logs, sessions: resolveProgram(null), rotation: ["A", "B"] });
@@ -45,11 +49,19 @@ test("a lift in the rotation carries the plan's prescription and her last number
   assert.equal(press.bestWeightLb, 255);
 });
 
+test("an effort answer counts only on a lift with sets that day: her log is what she did", () => {
+  assert.equal(get("l1_leg_press").lastRir, null, "no leg-press sets on Nov 16, so its answer there is ignored");
+  assert.equal(get("u1_bench").lastRir, -1);
+  assert.equal(get("u1_bench").lastRirDate, "2026-11-16");
+  assert.doesNotMatch(libraryText(lib), /didn't save/);
+});
+
 test("assistance is words, never a load", () => {
   const pullup = get("u1_pullup");
   assert.equal(pullup.loadType, "assistance");
   assert.equal(pullup.lastSet, "6 reps at 44 assist");
   assert.equal(pullup.lastWeightLb, null);
+  assert.equal(pullup.lastAssistLb, 44);
 });
 
 test("retired lifts and lifts the plan never had are both in the library", () => {

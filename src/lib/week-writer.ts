@@ -1,5 +1,5 @@
 import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
-import { ACTIVITIES, activitiesText, careNames, careShelf, careText } from "@/lib/activities";
+import { ACTIVITIES, HER_ACTIVITIES, activitiesText, careNames, careShelf, careText } from "@/lib/activities";
 import { runCoach, type CoachRun } from "@/lib/coach-run";
 import { COACH_REVIEW_TOOLS } from "@/lib/coach-tools";
 import { daysAgoISO, todayISO } from "@/lib/day";
@@ -82,15 +82,16 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
   const facts: Record<string, LiftFacts> = Object.fromEntries(
     library.map((e) => [
       e.id,
-      // An effort answer from a session whose sets didn't save says nothing
-      // about the last logged weight, which came from an earlier session.
       {
         name: e.name,
         region: e.region,
         loadType: e.loadType,
         increment: e.increment,
         planTarget: e.plan?.target ?? null,
-        lastWeightLb: e.setsMissingOn ? null : e.lastWeightLb,
+        lastWeightLb: e.lastWeightLb,
+        lastDate: e.lastDate,
+        lastAssistLb: e.lastAssistLb,
+        planSets: e.plan?.sets ?? null,
         lastRir: e.lastRir,
       },
     ]),
@@ -123,6 +124,9 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
     loggedStrengthDates: strengthDates,
     exposures: Math.max(1, config.progression.exposures || 2),
     aerobicActivities: ACTIVITIES.filter((a) => a.group === "aerobic").map((a) => a.name),
+    herActivities: HER_ACTIVITIES,
+    maxSets: Math.max(1, ...config.sequence.flatMap((k) => sessions[k].exercises.map((e) => e.sets))),
+    today,
     careRoutines: Object.fromEntries(routines.map((r) => [r.name, r.items])),
   };
 

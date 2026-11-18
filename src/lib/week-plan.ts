@@ -106,6 +106,12 @@ export type LiftFacts = {
   lastWeightLb?: number | null;
   /** Her most recent reps-left answer for the lift. */
   lastRir?: number | null;
+  /** When she last logged it (ISO). */
+  lastDate?: string | null;
+  /** Assisted lifts: the assistance on her last session. */
+  lastAssistLb?: number | null;
+  /** Working sets the current plan gives it. */
+  planSets?: number | null;
 };
 
 export type CheckContext = {
@@ -140,7 +146,15 @@ export type CheckContext = {
   aerobicActivities: string[];
   /** Care routines and what is in them, for spotting the same drill twice. */
   careRoutines: Record<string, string[]>;
+  /** The activities she named as hers. */
+  herActivities: string[];
+  /** Most working sets any lift has in the current plan. */
+  maxSets: number;
+  today: string;
 };
+
+/** Weeks away from a lift after which it comes back easier than she left it. */
+export const GAP_DAYS = 42;
 
 export type Problem = { rule: string; message: string };
 
@@ -185,6 +199,17 @@ export function targetAssistLb(target: string | null | undefined): number | null
   return m ? Number(m[0]) : null;
 }
 
+/** The least assistance an assisted lift may have right now: no less than she
+ *  last used, and more after a long gap. Null when there's no record. */
+export function assistFloor(facts: LiftFacts, today: string): { lb: number; because: string } | null {
+  if (facts.loadType !== "assistance" || facts.lastAssistLb == null) return null;
+  const gap = facts.lastDate ? daysBetween(facts.lastDate, today) : 0;
+  if (gap >= GAP_DAYS) {
+    return { lb: facts.lastAssistLb + 1, because: `she last used ${facts.lastAssistLb} lb assist ${Math.round(gap / 7)} weeks ago; after that long it comes back with more help` };
+  }
+  return { lb: facts.lastAssistLb, because: `she last used ${facts.lastAssistLb} lb assist` };
+}
+
 /** The most a lift may be loaded right now, or null when there's no number to hold it to. */
 export function loadCeiling(facts: LiftFacts, stairsOk: boolean): { lb: number; because: string } | null {
   if (facts.loadType && facts.loadType !== "external") return null;
@@ -219,7 +244,8 @@ const VOICE: { re: RegExp; say: string }[] = [
   { re: /\b(she|her|hers|herself)\b/i, say: "Write to her as \"you\", not about her." },
   { re: /\bhonest(ly)?\b|\bactual(ly)?\b/i, say: "Leave out \"honest\" and \"actually\"." },
   { re: /medication|wegovy|ozempic|glp-?1/i, say: "Don't remind her what lifting does on the medication; she knows." },
-  { re: /flying blind|the groove|crushing it|let'?s go|you'?ve got this|\blives\b/i, say: "No slang, metaphors or cheering." },
+  { re: /flying blind|the groove|crushing it|let'?s go|you'?ve got this|\blives\b|\bground\b|\bgrind(er|ing)?\b|\bown it\b/i, say: "No slang, metaphors or cheering." },
+  { re: /\btrial (load|range|weight)\b/i, say: "\"Trial load\" is plan jargon; say what to do." },
   { re: /\s—\s.*\b(not|isn't|but)\b|\bisn'?t\b[^.]*\s—\s/i, say: "No em-dash contrast lines." },
 ];
 
@@ -292,6 +318,11 @@ export function checkBlock(block: BlockDraft, ctx: CheckContext): Problem[] {
       continue;
     }
     if (!lift.exerciseId) newLifts.add(lift.name.trim().toLowerCase());
+    if (facts) {
+      const floor = assistFloor(facts, ctx.today);
+      const first = targetAssistLb(lift.byWeek[0]);
+      if (floor && first != null && first < floor.lb) add("load", `${at}, week 1: ${first} lb assist is less help than ${floor.lb} lb (${floor.because}).`);
+    }
 
     const highs = lift.byWeek.map(targetHighLb);
     if (facts) {
@@ -437,6 +468,10 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
         if (lift.standIn && h.re.test(lift.standIn.name)) add("hold", `${at}: the stand-in (${lift.standIn.name}) is on hold in her sheet (${h.reason}).`);
       }
       if (!(Number.isInteger(lift.sets) && lift.sets >= 1 && lift.sets <= 6)) add("sets", `${at}: sets must be a whole number from 1 to 6.`);
+      else {
+        const cap = (lift.exerciseId && ctx.library[lift.exerciseId]?.planSets) || ctx.maxSets;
+        if (lift.sets > cap) add("sets", `${at}: ${lift.sets} sets is more than her plan's ${cap}. She confirms any added set; propose it in your note instead.`);
+      }
       if (!lift.reps?.trim()) add("reps", `${at}: reps are missing.`);
       if (!lift.target?.trim()) add("target", `${at}: the target is missing.`);
       const move = movementOf(lift.name);
@@ -464,6 +499,15 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
       lastDose.set(key, dose);
 
       const planned = targetHighLb(lift.target);
+      if (lift.exerciseId && ctx.library[lift.exerciseId]) {
+        const floor = assistFloor(ctx.library[lift.exerciseId], ctx.today);
+        const a = targetAssistLb(lift.target);
+        if (floor && a != null && a < floor.lb) add("load", `${at}: ${a} lb assist is less help than ${floor.lb} lb (${floor.because}).`);
+      }
+      const loaded = planned != null || targetAssistLb(lift.target) != null;
+      if (block && lift.core && loaded && !block.lifts.some((b) => sameLift(b, lift))) {
+        add("block", `${at}: a loaded core lift needs a line in the block (a target for each week and its gate), or mark it optional.`);
+      }
       // Her plan: a load steps only after two sessions at it (assistance: drops).
       const assist = targetAssistLb(lift.target);
       const lv = level.get(key);
@@ -519,7 +563,9 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
       daysPerWeek.set(w, (daysPerWeek.get(w) ?? 0) + 1);
     }
     for (const [w, n] of daysPerWeek) {
-      if (n < 5 || w < 0 || w >= block.weeks) continue;
+      // Only weeks the days cover in full: a part week may have its other
+      // sessions already logged.
+      if (n < 7 || w < 0 || w >= block.weeks) continue;
       const seen = seenInWeek.get(w) ?? new Set<string>();
       const missing = block.lifts.filter((b) => !seen.has(liftKey(b))).map((b) => b.name);
       if (missing.length) add("block", `Week ${w + 1} of the block leaves out its main lift${missing.length === 1 ? "" : "s"}: ${missing.join(", ")}.`);
@@ -543,8 +589,15 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
   for (const d of days) fullWeeks.set(mondayOfISO(d.date), (fullWeeks.get(mondayOfISO(d.date)) ?? 0) + 1);
   for (const [wk, n] of fullWeeks) {
     if (n < 5) continue;
-    const has = days.some((d) => mondayOfISO(d.date) === wk && d.discipline === "activity" && aerobic.has(d.activity?.trim().toLowerCase() ?? ""));
-    if (!has) add("aerobic", `The week of ${wk} has no aerobic work besides running (bike, swim, walk, a class). Her plan is multi-discipline.`);
+    const hers = new Set(ctx.herActivities.map((n) => n.toLowerCase()));
+    const has = days.some((d) => {
+      const name = d.activity?.trim().toLowerCase() ?? "";
+      return mondayOfISO(d.date) === wk && d.discipline === "activity" && aerobic.has(name) && hers.has(name);
+    });
+    if (!has) {
+      const options = ctx.herActivities.filter((n) => aerobic.has(n.toLowerCase()));
+      add("aerobic", `The week of ${wk} has no aerobic session from what she does (${options.join(", ")}). Build from hers before anything new.`);
+    }
   }
 
   // Spacing, counting her last real session.
@@ -759,27 +812,32 @@ export function weekPrompt(input: {
     "Before you write, read what is above: her sheet (what to plan around and what is on hold), the current plan and its rules, your last review of it, her runs, her other activity, and three shelves (her library of lifts with the last numbers and effort answers on record, her activities, her care shelf). Go to the tools for anything else, and for the full history of any lift you intend to load.",
     "",
     "Read her record exactly:",
-    "- A lift marked DONE with sets that didn't save was done. It wasn't skipped and the session wasn't interrupted. Use its effort answer, and ask her for the weight in your note.",
+    "- Her log is what she did. A lift with no sets in a session wasn't done that day, whatever else the record holds. Don't guess at sets that aren't there.",
     "- An effort answer of 0 or 1 clean reps left means her plan reduces the next load.",
-    "- Her runs are listed with their next-morning scores. Cite the record as it is, the clean scores as well as the bad ones, and start running from what she has been doing lately.",
+    "- A lift she hasn't done in six weeks or more comes back easier than she left it: less load, or more assistance.",
+    "- Her runs are listed with their next-morning scores. Cite the record as it is, the clean scores as well as the bad ones, and start running from what she has been doing lately (name her last run and the gap since).",
+    "- The only joint issues to name are the ones on her sheet. Ankle and calf work is for running durability; don't call anything her active issue unless the sheet says so.",
+    "- Count the days in the week she has already lived, from her logs, before you say how many training or rest days a week has.",
     "",
     "STEP 1. The block (submit_block).",
     `- Three to five weeks starting Monday ${input.blockStart}, with one aim she can measure at the end.`,
     `- Name the main lifts the block is measured by and give each a target for every week. Her plan steps a lift only after ${input.exposures} sessions at a load with the top of the rep range reached and 2–3 reps left, and she confirms each step. A lift done once a week therefore holds a load ${input.exposures} weeks before it moves. A leg lift's rise also waits on the stairs answer, so write that gate. By the last week, the block should look different from the first.`,
     "- Decide what changes from the current plan: a lift swapped, promoted from optional, added, or dropped. Your last review named changes. Make each one here, or say in the block's changes why not.",
     "- Give running one line for each week in minutes (time on feet), with an effort target. Running is back in. Build from her recent runs and next-morning scores, and progress by time on feet and how the knee answers the next morning.",
-    "- Give aerobic work that isn't running one line for each week: what, how long, how hard (a heart-rate ceiling, a zone, or an effort out of 10). Choose from what she already does where it does the job.",
+    "- Give aerobic work that isn't running one line for each week: what, how long, how hard (a heart-rate ceiling, a zone, or an effort out of 10). Build it from the activities she named as hers (walking, hiking, swimming, rowing are the aerobic ones), every week. Dance, climbing, Tabata and CrossFit are hers too: place them where she would do them, and treat Tabata, CrossFit and long dance sessions as leg load next to runs and leg days.",
+    "- Give every loaded main lift a line in the block, A's as well as B's.",
     `- Use lifts from her library by id so her history stays attached. A lift she has never logged goes in without an id, at most ${input.maxNew} of those.`,
     "",
     "STEP 2. The days (submit_week), once the block is accepted.",
     `- One entry for every date from ${input.from} to ${input.to}: strength, run, activity, or rest. An activity day names one of her activities.`,
     `- ${input.strengthPerWeek} strength sessions per Monday–Sunday week, counting what she has already logged this week.`,
-    "- Every run and every aerobic activity day says how hard: a heart-rate ceiling, a zone, or an effort out of 10. \"Easy\" alone is not a target. Runs are given in minutes.",
+    "- Every run and every aerobic activity day says how hard: a heart-rate ceiling, a zone, or an effort out of 10. \"Easy\" alone is not a target. Runs are given in minutes. If the ceiling is lower than her runs usually sit (her average heart rates are in her runs), say what to do when it goes over: a walk break, then carry on.",
+    "- Set counts stay as her plan writes them. An added set is hers to confirm: propose it in your note.",
     "- Raise one thing at a time. A run going longer and a lower-body load going up do not land on consecutive days.",
     "- Mark the sessions the week is built around as key. The others support them.",
     "- Each entry says in one line why it sits on that day. Count the days before you write it: it has to be true of the calendar.",
     "- A strength session lists its lifts in the order she should do them, with sets, reps and a target. Each main lift appears at or below its block target for that week. Mark the lifts that stay when she is short on time as core.",
-    "- A core lift gets a stand-in for when the equipment is taken: a different implement or machine that trains the same muscles, never the same movement. The stand-in for an overhead pull is a row, since reaching overhead is what her shoulder note is about.",
+    "- A core lift gets a stand-in for when the equipment is taken: the same job on a different implement or machine (a hip thrust's stand-in is another hip-extension lift), never the same movement. The stand-in for an assisted pull-up is the lat pulldown; say to use the seated row instead if reaching overhead hurts.",
     "- A lift gets a one-line reason the first time it appears and whenever its dose changes, from her record: why this lift, why here, or why this load. Leave it off when there is nothing new to say. A reason that only names the muscle teaches her nothing.",
     "- Care (ankle work, knee PT, run prep and cool-down) goes on the day where it does a job, by name from her care shelf. Don't list a drill as a lift when the care routine that day already has it.",
     "- Nothing about food, protein, fuelling or hydration.",
