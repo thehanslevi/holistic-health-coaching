@@ -3,6 +3,38 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-17 · v6.15 — Save: time limit, one retry, no duplicate; voice reads spelled-out numbers (LIVE)
+
+Hannah: her Full Body A on Nov 16 "seemed to be stuck in the logging
+process / screen for a long time"; the label was "Saving…". Then "Deploy it".
+
+- **What the records show:** the log saved once, at 7:17:03 pm ET; the
+  database took 41 ms; no errors, no duplicate. Vercel's request logs for that
+  night were already gone (this plan keeps about an hour), so what stalled
+  between the phone and the server is not known.
+- **Cause in the app:** the save was one request with no time limit and no
+  retry, so a stalled phone connection left the button on "Saving…".
+- **Save now (src/lib/save-log.ts):** 10 seconds for the first try, 15 for a
+  second; the session button reads "Trying again…" during the second. If
+  both fail: "That didn't save. What you entered is still here. Try again."
+  (Claude's wording.) Run and cross-training saves use the same code.
+- **No duplicates:** each save carries a clientId, kept in the session draft.
+  POST /api/logs returns the row it already has for that id instead of
+  inserting another. Two tries arriving in the same instant could still both
+  insert; the phone only sends the second after giving up on the first.
+- **Voice (src/lib/set-speech.ts):** "Twelve reps at sixty-five" fills the set
+  like "12 reps at 65". The transcriber returned the spelled-out form in a
+  test against production, and the old parser read digits only.
+- **Checked:** 154 tests pass (11 new). In the browser with the save request
+  stalled: "Saving…", "Trying again…" at 10 s, the message at 25 s, same
+  clientId on both tries, nothing written to the database. Commit 547b10e,
+  deployment hrl-hjcccbhwm; the live bundle has the new code. Coach prompt
+  unchanged (f2af4e2a19e9). Not yet seen: a save from her phone, or a real
+  repeated save reaching the server.
+- **Open:** the Nov 16 log has a leg press effort answer but no leg press
+  sets, and nothing for knee extension, RDL, row or calf raise. Waiting on
+  Hannah for what she did.
+
 ## 2026-11-15 · v6.14 — Voice rewrite: ankle examples replaced (LIVE)
 
 Hannah: "Yes, change them", then "Deploy it".
