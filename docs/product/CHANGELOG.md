@@ -3,6 +3,41 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-18 · v7.1 — API spend: every call recorded, a monthly budget, far fewer tokens (BUILT, not deployed)
+
+Hannah, after the key's monthly cap was reached: "why did it spend so much",
+then "record it and set rules that minimize API calls and token usage much
+more significantly". The cap went on Nov 18's plan-writing dry runs (about
+ten Opus runs at high effort, about three hours of output, two of them stuck
+on a plan that couldn't pass); daily use was small.
+
+**Recorded:** every call writes its tokens and list-price cost to
+`hrl_api_usage` (migration 0012): coach runs, chat, the brief judge, the voice
+gate, dry runs. The Coach screen shows "API this month $x of $20".
+`scripts/api-usage.ts` prints the month by surface, free.
+
+**Budget:** `API_MONTHLY_BUDGET_USD` (default $20). Optional calls (rewrites,
+next week, the brief's retry, reviews, dry runs) stop at 70%; the brief and
+chat stop at 100% and say the coach is offline.
+
+**Fewer tokens per call:** her context block and the conversation are now
+cached inside a run (turns after the first read them at a tenth of the
+price); effort medium for the brief, reviews, rewrites and dry runs; rewrites
+have no lookup tools (one or two turns, not up to eight), with what she
+logged written into the prompt.
+
+**Fewer calls:** one brief a day (no second on a readiness change); the
+judge weekly, no regeneration; no rewrite for a session done as planned, at
+most one after-save rewrite a day, and a missed easy session is marked, not
+rewritten around; dry runs need `--spend`, run one at a time, stop at 70%,
+and print their cost.
+
+**Rules for every session:** AGENTS.md "API spend rules".
+
+**Checks:** 229 tests pass (new: cost math); typecheck and lint clean; the
+dry run refuses without `--spend`; the Coach line reads $0.00 of $20 locally.
+Not checked: a real recorded call (the key is capped until Dec 1).
+
 ## 2026-11-18 · v7.0 — The coached plan in the app, direction A "the sheet" (LIVE)
 
 Three directions were shown as rendered mocks (A the sheet, B the board, C

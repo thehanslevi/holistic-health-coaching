@@ -9,7 +9,10 @@
 import { ACTIVITIES } from "@/lib/activities";
 import { todayISO } from "@/lib/day";
 import { getActivePlanConfig } from "@/lib/program-server";
-import { isRunLog, isSessionLog, isXtrainLog, type LogRow } from "@/lib/types";
+import { isRunLog, isSessionLog, isXtrainLog, type LogRow, type SessionLogData } from "@/lib/types";
+import { setsByExercise } from "@/lib/log-view";
+import { budgetAllows } from "@/lib/api-usage";
+import { supabase } from "@/lib/supabase";
 import { addDaysISO, mondayOfISO } from "@/lib/week-plan";
 import { activeBlock, applyRewrite, beginRewrite, failRewrite, linkLog, readPlan } from "@/lib/plan-store";
 import { rewriteRange, type PlanSession, type RewriteTrigger } from "@/lib/plan-view";
@@ -48,6 +51,7 @@ export async function rewriteAfter(input: {
   const planned = plan.sessions.filter((s) => s.status === "planned" && s.date >= range.from && s.date <= range.to);
   if (!planned.length) return { status: "skipped", why: "Nothing is planned for the rest of this week." };
 
+  if (!(await budgetAllows("optional"))) return { status: "skipped", why: "This month's API budget is past 70%; the week stays as written." };
   const id = await beginRewrite({ trigger: input.trigger, ref: input.ref, from: range.from, to: range.to });
   if (!id) return { status: "skipped", why: "Another rewrite is running." };
 
@@ -89,23 +93,47 @@ export async function rewriteAfter(input: {
 export function whatLogged(row: LogRow, session: PlanSession | null): string {
   const day = dayWord(row.logged_at.slice(0, 10));
   const planned = session ? ` It was the plan's ${session.title}${session.status === "partial" ? ", partly done: a core lift had no sets" : ""}.` : " It wasn't one of the planned sessions.";
-  if (isSessionLog(row)) return `She just saved a strength session on ${day}.${planned} Read it with the tools for the loads, reps and effort answers.`;
+  if (isSessionLog(row)) return `She just saved a strength session on ${day}.${planned} What she did: ${liftsDone(row)}.`;
   if (isRunLog(row)) return `She just logged a run on ${day}.${planned} Its next-morning knee and ankle scores come tomorrow.`;
   if (isXtrainLog(row)) return `She just logged ${row.data.modality}${row.data.duration ? ` (${row.data.duration})` : ""} on ${day}.${planned}`;
   return `She just logged something on ${day}.${planned}`;
 }
 
+/** "Leg press 175×10, 10; Bench 65×8" from a session log, for a rewrite that
+ *  can't look it up. A lift with no sets isn't listed: her log is what she did. */
+function liftsDone(row: LogRow): string {
+  const data = row.data as SessionLogData;
+  const parts: string[] = [];
+  for (const [id, sets] of setsByExercise(data.sets)) {
+    const name = data.exercises?.[id]?.name ?? id;
+    const shown = sets.map((s) => {
+      const e = s.entry;
+      const load = e.assistWeight ? `${e.assistWeight} assist` : e.weight ? `${e.weight}` : "";
+      return load && e.reps ? `${load}×${e.reps}` : (e.reps ?? e.duration ?? "");
+    });
+    const rir = data.exercises?.[id]?.rir;
+    parts.push(`${name} ${shown.filter(Boolean).join(", ")}${rir != null ? ` (${rir < 0 ? "form broke" : `${rir} left`})` : ""}`);
+  }
+  return parts.length ? parts.join("; ") : "no sets recorded";
+}
+
 const RECOVERY = new Set(ACTIVITIES.filter((a) => a.group === "recovery").map((a) => a.name.toLowerCase()));
 
-/** After a log is saved (the response already sent): link it to its planned
- *  session and rewrite the rest of the week. Recovery entries (sauna,
- *  massage) change nothing. Never throws. */
+/**
+ * After a log is saved (the response already sent): link it to its planned
+ * session, then rewrite the rest of the week only when the week has changed
+ * (API spend rules, 2026-11-18): a session done as planned changes nothing; a
+ * partial one, or a workout the plan didn't have, does. Recovery entries
+ * (sauna, massage) never do. At most one after-save rewrite a day. Never throws.
+ */
 export async function afterLogSaved(row: LogRow): Promise<RewriteOutcome | null> {
   try {
     if (!(await activeBlock())) return null;
     const { config } = await getActivePlanConfig();
     const session = await linkLog(row, config.week?.countsAs);
     if (isXtrainLog(row) && RECOVERY.has(String(row.data.modality ?? "").toLowerCase())) return null;
+    if (session && session.status === "done") return { status: "skipped", why: "Done as planned; nothing to change." };
+    if (await rewroteToday("logged")) return { status: "skipped", why: "Already rewrote after a session today." };
     return await rewriteAfter({ trigger: "logged", ref: row.id, date: row.logged_at.slice(0, 10), what: whatLogged(row, session) });
   } catch (e) {
     console.error("[plan] after a saved log:", e);
@@ -131,6 +159,7 @@ export async function writeNextWeek(budgetMs = REWRITE_BUDGET_MS): Promise<Rewri
   if (next.sessions.length) return { status: "skipped", why: "Next week already has its days." };
   const thisWeek = await readPlan(mondayOfISO(today), addDaysISO(mondayOfISO(today), 6));
 
+  if (!(await budgetAllows("optional"))) return { status: "skipped", why: "This month's API budget is past 70%; next week isn't written." };
   const id = await beginRewrite({ trigger: "weekly", ref: null, from, to });
   if (!id) return { status: "skipped", why: "Another rewrite is running." };
   const started = Date.now();
@@ -143,6 +172,7 @@ export async function writeNextWeek(budgetMs = REWRITE_BUDGET_MS): Promise<Rewri
       block,
       planned: [],
       week: thisWeek.sessions,
+      surface: "weekly",
       what: `This week is ending. Write next week's days, week ${Math.floor((Date.parse(from) - Date.parse(block.startsOn)) / (7 * 86_400_000)) + 1} of the block, from the block and how this week went (below).`,
     });
     const timer = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), budgetMs));
@@ -164,4 +194,11 @@ export async function writeNextWeek(budgetMs = REWRITE_BUDGET_MS): Promise<Rewri
     await failRewrite(id, error, seconds());
     return { status: "failed", rewriteId: id, error, seconds: seconds() };
   }
+}
+
+/** Did a rewrite of this kind already start today (UTC)? */
+async function rewroteToday(trigger: RewriteTrigger): Promise<boolean> {
+  const since = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z").toISOString();
+  const { data } = await supabase().from("hrl_plan_rewrites").select("id").eq("trigger", trigger).neq("status", "failed").gte("created_at", since).limit(1);
+  return !!data?.length;
 }

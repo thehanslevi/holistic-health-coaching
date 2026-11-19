@@ -172,7 +172,7 @@ async function load(input: { from: string; to: string; holds: Hold[]; maxNewLift
   return { ctx, extra };
 }
 
-export async function writeWeek(input: { from: string; to: string; holds: Hold[]; maxNewLifts?: number }): Promise<WeekResult> {
+export async function writeWeek(input: { from: string; to: string; holds: Hold[]; maxNewLifts?: number; effort?: "low" | "medium" | "high" }): Promise<WeekResult> {
   const { ctx, extra } = await load(input);
   const today = ctx.today;
 
@@ -226,6 +226,10 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
     // the run ended mid-sentence, nothing handed in), so this one streams.
     maxTokens: 64000,
     stream: true,
+    // API spend rules (2026-11-18): medium unless asked for more; every turn
+    // re-sends her whole context, so the turn limit is the other big lever.
+    effort: input.effort ?? "medium",
+    surface: "plan_dry_run",
     onTurnEnd: () =>
       !block
         ? "You haven't handed in the block. Hand it in now with submit_block, then the days with submit_week."
@@ -233,7 +237,7 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
           ? "The days aren't accepted yet. Hand them in with submit_week, fixing anything the check sent back."
           : null,
     // Reading, a block, the days, and room for each to come back once or twice.
-    maxIterations: 24,
+    maxIterations: 12,
     prompt: weekPrompt({
       from: input.from,
       to: input.to,
@@ -279,8 +283,10 @@ export async function rewriteDays(input: {
   planned: PlanSession[];
   /** This week's sessions she's done, partly done or missed. */
   week: PlanSession[];
-  /** What happened, in a sentence, for the coach. */
+  /** What happened, in a sentence or two, for the coach: the facts it needs,
+   *  since a rewrite has no lookup tools. */
   what: string;
+  surface?: "rewrite" | "weekly";
 }): Promise<WeekResult> {
   const { ctx, extra } = await load({ from: input.from, to: input.to, holds: input.holds });
   ctx.block = input.block;
@@ -310,12 +316,16 @@ export async function rewriteDays(input: {
     },
   });
 
+  // No lookup tools (API spend rules, 2026-11-18): her record is already in the
+  // context, and the trigger's facts are in `what`. Each lookup was another
+  // full turn re-sending everything; without them a rewrite is one or two turns.
   const run = await runCoach({
-    tools: [...COACH_REVIEW_TOOLS, submitWeek],
-    maxTokens: 32000,
+    tools: [submitWeek],
+    maxTokens: 24000,
     stream: true,
     effort: "medium",
-    maxIterations: 8,
+    maxIterations: 4,
+    surface: input.surface ?? "rewrite",
     onTurnEnd: () => (!accepted ? "The days aren't accepted yet. Hand them in with submit_week, fixing anything the check sent back." : null),
     prompt: rewritePrompt({
       from: input.from,

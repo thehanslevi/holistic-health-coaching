@@ -1,7 +1,11 @@
 // Have the coach write a plan against her real data, and save nothing.
 //
 //   node --env-file=.env.local --import ./scripts/test-alias.mjs --experimental-strip-types \
-//     scripts/week-dry-run.ts 2026-11-18 2026-11-29
+//     scripts/week-dry-run.ts 2026-11-18 2026-11-29 --spend [--effort high]
+//
+// Costs real money on the app's API key. Needs --spend, runs one at a time,
+// and stops at 70% of the month's budget (scripts/lib/spend-guard.ts).
+// Effort defaults to medium.
 //
 // Reads from the live database (logs, plan, profile, health). Writes one file,
 // private/week-dry-run-<from>.json, which is gitignored. Nothing goes to the
@@ -10,18 +14,22 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { SHEET_HOLDS, writeWeek } from "@/lib/week-writer";
 import { blockText, weekText } from "@/lib/week-plan";
+import { guardSpend } from "./lib/spend-guard";
 
 // Her sheet's holds live with the week writer (src/lib/week-writer.ts), so the
 // app's rewrites plan around the same list.
 
-const [from, to] = process.argv.slice(2);
+const [from, to] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+const effortArg = process.argv[process.argv.indexOf("--effort") + 1];
+const effort = process.argv.includes("--effort") && ["low", "medium", "high"].includes(effortArg) ? (effortArg as "low" | "medium" | "high") : "medium";
 if (!/^\d{4}-\d{2}-\d{2}$/.test(from ?? "") || !/^\d{4}-\d{2}-\d{2}$/.test(to ?? "")) {
   console.error("Usage: week-dry-run.ts <from YYYY-MM-DD> <to YYYY-MM-DD>");
   process.exit(1);
 }
 
+const release = await guardSpend("The week dry run");
 const started = Date.now();
-const result = await writeWeek({ from, to, holds: SHEET_HOLDS });
+const result = await writeWeek({ from, to, holds: SHEET_HOLDS, effort }).finally(release);
 const seconds = Math.round((Date.now() - started) / 1000);
 
 mkdirSync("private", { recursive: true });

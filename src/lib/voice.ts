@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { ZERO_USAGE, addUsage, recordUsage } from "@/lib/api-usage";
 
 // ─── Coach voice: the gate that makes it stick ───────────────────────────────
 //
@@ -142,6 +143,7 @@ export async function rewriteInVoice(text: string, opts?: { maxWords?: number })
       system: VOICE_REWRITE_SYSTEM + lengthRule,
       messages: [{ role: "user", content: userContent }],
     });
+    await recordUsage({ surface: "voice_gate", model: GATE_MODEL, usage: addUsage(ZERO_USAGE, res.usage) });
     return res.content
       .filter((b): b is Anthropic.Messages.TextBlock => b.type === "text")
       .map((b) => b.text)

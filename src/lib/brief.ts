@@ -1,4 +1,5 @@
 import { runCoach } from "@/lib/coach-run";
+import { budgetAllows } from "@/lib/api-usage";
 import { COACH_UNATTENDED_TOOLS } from "@/lib/coach-tools";
 import { supabase } from "@/lib/supabase";
 import { todayISO } from "@/lib/day";
@@ -14,8 +15,9 @@ function weekdayName(dateISO: string): string {
   });
 }
 
-// The coach's morning brief. Cached per (date, readiness): a new readiness
-// check-in invalidates the cache so the brief reacts to how she's arriving.
+// The coach's morning brief. One per date (2026-11-18, API spend rules): a
+// later readiness check-in no longer writes a second one; the Today card shows
+// the check-in itself.
 // Shared by GET /api/brief (Today screen) and the daily push sender.
 export type BriefInputs = {
   generated_at: string;
@@ -58,8 +60,12 @@ export async function getOrCreateDailyBrief(forceRefresh = false): Promise<{
   ]);
   const readiness: string | null = checkinRes.data?.readiness ?? null;
 
-  if (!forceRefresh && briefRes.data && briefRes.data.readiness === readiness) {
+  if (!forceRefresh && briefRes.data) {
     return { content: briefRes.data.content, cached: true, inputs: (briefRes.data.inputs ?? null) as BriefInputs | null };
+  }
+  if (!(await budgetAllows("essential"))) {
+    if (briefRes.data) return { content: briefRes.data.content, cached: true, inputs: (briefRes.data.inputs ?? null) as BriefInputs | null };
+    return { content: "The coach is offline until next month: this month's API budget is used up. Your plan for today stands as written.", cached: true, inputs: null };
   }
 
   const today_weekday = weekdayName(today);
@@ -94,18 +100,21 @@ WHAT THE BRIEF MUST DO — give me information I'd act on, not encouragement:
 
 Plain text only. No preamble, no headers, no lists. Return only the brief — nothing about what you looked up. Obey the voice and banned-word rules in your instructions.`;
 
-  let run = await runCoach({ tools: COACH_UNATTENDED_TOOLS, maxTokens: 8000, prompt: briefPrompt });
+  let run = await runCoach({ tools: COACH_UNATTENDED_TOOLS, maxTokens: 8000, prompt: briefPrompt, effort: "medium", surface: "brief" });
 
   // Guard before anything is saved. The prompt says "never"; this is what makes
   // it true. One retry with the violations named — a second miss is stored as-is
   // (with the violations) so the eval harness sees it, rather than looping.
   const first = guardBrief(run.text, run.context, readiness);
   let retried = false;
-  if (first.length) {
+  // The retry is optional spend: it stops at 70% of the month's budget.
+  if (first.length && (await budgetAllows("optional"))) {
     retried = true;
     run = await runCoach({
       tools: COACH_UNATTENDED_TOOLS,
       maxTokens: 8000,
+      effort: "medium",
+      surface: "brief_retry",
       prompt: `${briefPrompt}
 
 YOUR PREVIOUS DRAFT WAS REJECTED. It read: "${run.text}"

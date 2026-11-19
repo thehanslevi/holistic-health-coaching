@@ -30,6 +30,11 @@ export async function GET(req: NextRequest) {
     const { config } = await getActivePlanConfig();
     const missed = await markMissed(yesterday, config.week?.countsAs);
     if (!missed.length) return NextResponse.json({ yesterday, missed: [] });
+    // API spend rules (2026-11-18): a missed easy session is marked, not
+    // rewritten around; a missed key or strength session moves the week.
+    if (!missed.some((s) => s.key || s.discipline === "strength")) {
+      return NextResponse.json({ yesterday, missed: missed.map((s) => s.id), outcome: { status: "skipped", why: "Only easy sessions missed." } });
+    }
     const titles = missed.map((s) => `${s.title}${s.minutes ? ` (${s.minutes} min)` : ""}`).join(" and ");
     const outcome = await rewriteAfter({
       trigger: "missed",

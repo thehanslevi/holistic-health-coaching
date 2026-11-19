@@ -1,4 +1,5 @@
 import { runCoach } from "@/lib/coach-run";
+import { BudgetError, budgetAllows } from "@/lib/api-usage";
 import { COACH_UNATTENDED_TOOLS } from "@/lib/coach-tools";
 import { supabase } from "@/lib/supabase";
 import type { LogRow } from "@/lib/types";
@@ -53,9 +54,12 @@ export async function getOrCreateWeeklyReview(
     };
   }
 
+  if (!(await budgetAllows("optional"))) throw new BudgetError("the weekly review");
   const run = await runCoach({
     tools: COACH_UNATTENDED_TOOLS,
     maxTokens: 16000,
+    effort: "medium",
+    surface: "weekly_review",
     prompt: `Write my weekly review as my coach. The week is ${week} to ${weekEndISO}.
 
 Go and do the work first. Nothing has been pre-analysed for you and nothing should be — read what you actually need. At minimum that means this week's sessions, how the lifts you care about are really tracking over a window long enough to mean something, my next-morning stairs answers and symptoms after A and B (say plainly when they weren't answered), any easy aerobic work (mention running only if I ran), and my recovery against my own computed baseline. Look up whatever else the week raises. Several lookups is normal and expected.

@@ -3,6 +3,7 @@ import type { BetaRunnableTool } from "@anthropic-ai/sdk/lib/tools/BetaRunnableT
 import { buildCoachCore } from "@/lib/coach-context";
 import type { COACH_REVIEW_TOOLS, COACH_TOOLS, COACH_UNATTENDED_TOOLS } from "@/lib/coach-tools";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
+import { ZERO_USAGE, addUsage, recordUsage, type Surface, type TokenUsage } from "@/lib/api-usage";
 
 const client = new Anthropic();
 
@@ -52,6 +53,7 @@ export async function runCoach({
   stream = false,
   onTurnEnd,
   effort = "high",
+  surface = "other",
 }: {
   prompt: string;
   tools: CoachToolset;
@@ -79,6 +81,8 @@ export async function runCoach({
   /** How hard the model thinks. A rewrite inside the app's five minutes runs
    *  at "medium"; everything else at "high". */
   effort?: "low" | "medium" | "high";
+  /** What this run is for, in the API usage record (src/lib/api-usage.ts). */
+  surface?: Surface;
 }): Promise<CoachRun> {
   const core = await buildCoachCore();
   const context = extraContext ? `${core}\n\n${extraContext}` : core;
@@ -115,15 +119,21 @@ export async function runCoach({
         text: SYSTEM_PROMPT,
         cache_control: { type: "ephemeral" as const },
       },
-      { type: "text" as const, text: context },
+      // Her context is the same on every turn of a run: cached, so turns after
+      // the first read it at a tenth of the price instead of paying it again.
+      { type: "text" as const, text: context, cache_control: { type: "ephemeral" as const } },
     ],
     messages: [{ role: "user", content: prompt }] as Anthropic.Beta.BetaMessageParam[],
+    // The conversation so far (tool results, handed-in plans) is cached too.
+    cache_control: { type: "ephemeral" as const },
   };
 
   // Iterated rather than awaited so a server-tool pause can be resumed. Iteration
   // ends when the coach stops calling tools; the last message is the answer.
   let final: Anthropic.Beta.BetaMessage | undefined;
   const stops: string[] = [];
+  let usage: TokenUsage = ZERO_USAGE;
+  const started = Date.now();
   let nudges = 0;
   const handle = (
     runner: { pushMessages: (...m: Anthropic.Beta.BetaMessageParam[]) => void },
@@ -131,6 +141,7 @@ export async function runCoach({
   ) => {
     final = message;
     stops.push(message.stop_reason ?? "unknown");
+    usage = addUsage(usage, message.usage);
     // The runner doesn't auto-resume a server-tool pause; push it back to finish.
     if (message.stop_reason === "pause_turn") {
       runner.pushMessages({ role: "assistant", content: message.content });
@@ -144,12 +155,19 @@ export async function runCoach({
       }
     }
   };
-  if (stream) {
-    const runner = client.beta.messages.toolRunner({ ...params, stream: true });
-    for await (const turn of runner) handle(runner, await turn.finalMessage());
-  } else {
-    const runner = client.beta.messages.toolRunner(params);
-    for await (const message of runner) handle(runner, message);
+  let ok = false;
+  try {
+    if (stream) {
+      const runner = client.beta.messages.toolRunner({ ...params, stream: true });
+      for await (const turn of runner) handle(runner, await turn.finalMessage());
+    } else {
+      const runner = client.beta.messages.toolRunner(params);
+      for await (const message of runner) handle(runner, message);
+    }
+    ok = true;
+  } finally {
+    // Recorded whether the run finished or not: a failed run still costs.
+    await recordUsage({ surface, model: MODEL, usage, turns: stops.length, seconds: Math.round((Date.now() - started) / 1000), ok });
   }
 
   const text = (final?.content ?? [])

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkAuth, errorResponse } from "@/lib/auth";
 import type { Violation } from "@/lib/brief-guard";
 import { runCoach, type CoachRun } from "@/lib/coach-run";
+import { budgetAllows } from "@/lib/api-usage";
 import { COACH_REVIEW_TOOLS } from "@/lib/coach-tools";
 import { getActivePlanConfig, getResolvedProgram } from "@/lib/program-server";
 import {
@@ -94,7 +95,8 @@ export async function GET(req: NextRequest) {
       rotationLogged,
     });
     const prompt = buildReviewPrompt(config, firstWeeksLine({ today, startedOn, rotationLogged, config }));
-    const run = (p: string) => runCoach({ tools: COACH_REVIEW_TOOLS, maxTokens: 16000, prompt: p, extraContext });
+    if (!(await budgetAllows("optional"))) return NextResponse.json({ error: "This month's API budget is used up; the program review waits until next month." }, { status: 429 });
+    const run = (p: string) => runCoach({ tools: COACH_REVIEW_TOOLS, maxTokens: 16000, prompt: p, extraContext, effort: "medium", surface: "program_review" });
 
     // Guard before anything is saved, like the brief: one retry with the
     // violations named; a second miss keeps the better draft, violations stored.

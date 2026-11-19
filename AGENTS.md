@@ -3,3 +3,48 @@
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
+
+# API spend rules (Hannah's, 2026-11-18)
+
+The app's Anthropic key has a monthly cap. On Nov 18 one evening of plan-writing
+dry runs used all of it and took the live coach offline until Dec 1. These rules
+hold for every session and every change.
+
+**Before spending anything**
+- Never run a script that calls the model (`scripts/week-dry-run.ts`, anything
+  using `runCoach`, `writeWeek`, `rewriteDays`, the eval replay) without asking
+  Hannah first, with the reason and a cost estimate. Scripts refuse to run
+  without `--spend`; pass it only after she says yes.
+- Check this month's spend first (free, database only):
+  `node --env-file=.env.local --import ./scripts/test-alias.mjs --experimental-strip-types scripts/api-usage.ts`
+- One coach run at a time, ever. Check `pgrep -f week-dry-run` (and other
+  sessions' runs) before starting one; the spend guard's lock refuses a second.
+- Don't rerun a plan that can't pass. Fix the format or the check with unit
+  tests first (`npm test`), and run the model only to see the coaching.
+- The five-lens plan review and other multi-agent workflows run only on her ask.
+
+**When writing code that calls the model**
+- Every call records its usage (`recordUsage` in `src/lib/api-usage.ts`; runs
+  through `runCoach` do it automatically with a `surface` label).
+- Every call is gated: `budgetAllows("essential")` for the morning brief and
+  chat, `budgetAllows("optional")` for everything else. Optional calls stop at
+  70% of `API_MONTHLY_BUDGET_USD` (default $20; set at or below the console cap).
+- Default effort is `medium`. `high` needs a reason in a comment.
+- No lookup tools where the facts can be put in the prompt (plan rewrites have
+  none). Each tool call is another full turn re-sending her whole context.
+- Keep the stable context cached (`cache_control` on the context block and the
+  conversation; `runCoach` does this). Nothing volatile above a breakpoint.
+- Call the model only when something changed: no rewrite for a session done as
+  planned, no regeneration on a readiness change, no retries beyond one.
+- Prefer one call per day per surface; cache results in the database by date.
+- Don't change which model a surface uses without asking her: that trades
+  quality for cost, and it's her call.
+
+**What the app does now**
+- Morning brief: one a day, medium effort, one retry only while under 70%.
+- Brief judge: weekly (Sundays), no regeneration.
+- Plan rewrites: only after a partial session, an unplanned workout, or a
+  missed key or strength session; at most one after-save rewrite a day; no
+  lookup tools; medium effort; four turns at most.
+- Next week's days: Sunday, same limits.
+- Chat, program review, weekly review: on her request only.

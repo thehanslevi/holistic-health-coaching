@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { ZERO_USAGE, addUsage, budgetAllows, recordUsage, type TokenUsage } from "@/lib/api-usage";
 import { NextRequest, NextResponse } from "next/server";
 import { checkAuth, errorResponse } from "@/lib/auth";
 import { buildCoachCore } from "@/lib/coach-context";
@@ -30,6 +31,9 @@ export async function POST(req: NextRequest) {
     const { conversationId, message } = await req.json();
     if (!message || typeof message !== "string") {
       return NextResponse.json({ error: "message required" }, { status: 400 });
+    }
+    if (!(await budgetAllows("essential"))) {
+      return NextResponse.json({ error: "The coach is offline until next month: this month's API budget is used up." }, { status: 429 });
     }
 
     const db = supabase();
@@ -117,6 +121,10 @@ export async function POST(req: NextRequest) {
       async start(controller) {
         const enc = new TextEncoder();
         const send = (s: string) => controller.enqueue(enc.encode(s));
+        let usage: TokenUsage = ZERO_USAGE;
+        let turns = 0;
+        const started = Date.now();
+        const record = () => recordUsage({ surface: "chat", model: "claude-opus-4-8", usage, turns, seconds: Math.round((Date.now() - started) / 1000) });
         try {
           // Outer loop: one pass per model turn. Between passes the runner
           // executes whatever tools the coach asked for.
@@ -138,6 +146,8 @@ export async function POST(req: NextRequest) {
             // Tool inputs only exist once the block is complete, so label the
             // lookups here — right before the runner runs them.
             const finalMessage = await messageStream.finalMessage();
+            usage = addUsage(usage, finalMessage.usage);
+            turns += 1;
             for (const block of finalMessage.content) {
               if (block.type === "tool_use") {
                 send(
@@ -164,6 +174,7 @@ export async function POST(req: NextRequest) {
             send(chunk);
           }
           await persistAssistant();
+          await record();
           controller.close();
         } catch (e) {
           // Failed before/at the gate: show the deterministically-cleaned draft so
@@ -173,6 +184,7 @@ export async function POST(req: NextRequest) {
             send(assistantText);
           }
           await persistAssistant();
+          await record();
           controller.error(e);
         }
       },

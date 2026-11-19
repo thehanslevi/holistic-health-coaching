@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { guardBrief, type Violation } from "@/lib/brief-guard";
 import { getOrCreateDailyBrief } from "@/lib/brief";
+import { ZERO_USAGE, addUsage, recordUsage } from "@/lib/api-usage";
 import { todayISO } from "@/lib/day";
 
 // The eval harness. Two layers:
@@ -64,6 +65,7 @@ export async function judgeBrief(
   lookups?: Lookup[],
 ): Promise<Judge> {
   const client = new Anthropic();
+  const started = Date.now();
   const res = await client.messages.create({
     model: JUDGE_MODEL,
     max_tokens: 600,
@@ -75,6 +77,7 @@ export async function judgeBrief(
       },
     ],
   });
+  await recordUsage({ surface: "eval", model: JUDGE_MODEL, usage: addUsage(ZERO_USAGE, res.usage), seconds: Math.round((Date.now() - started) / 1000) });
   const text = res.content[0]?.type === "text" ? res.content[0].text : "";
   const m = text.match(/\{[\s\S]*\}/);
   if (!m) return { pass: false, score: 0, issues: ["judge returned no JSON"], grounded: false, actionable: false };
@@ -143,8 +146,9 @@ export async function evalBriefRow(
 }
 
 /**
- * Nightly: judge today's brief; if it fails, regenerate once (the guard inside
- * brief.ts gets a second shot too) and judge again. She sees the better one.
+ * Weekly (2026-11-18, API spend rules): judge today's brief and record the
+ * result. No regeneration: the brief's own guard already had its retry, and a
+ * second Opus brief to fix a judged miss cost more than it gave.
  */
 export async function evalToday(db: SupabaseClient): Promise<{ first: EvalResult; second?: EvalResult }> {
   const today = todayISO();
@@ -156,15 +160,7 @@ export async function evalToday(db: SupabaseClient): Promise<{ first: EvalResult
   const fresh = await db.from("hrl_briefs").select("*").eq("brief_date", today).eq("kind", "daily").maybeSingle();
   const row = fresh.data as { brief_date: string; readiness: string | null; content: string; inputs: { context?: string; model?: string } | null };
   const first = await evalBriefRow(db, row);
-  if (first.passed) return { first };
-
-  await getOrCreateDailyBrief(true);
-  const again = await db.from("hrl_briefs").select("*").eq("brief_date", today).eq("kind", "daily").maybeSingle();
-  const row2 = again.data as typeof row;
-  const second = await evalBriefRow(db, row2, false);
-  second.regenerated = true;
-  await record(db, second, row2.inputs?.model ?? null);
-  return { first, second };
+  return { first };
 }
 
 /** Replay: judge the last N stored briefs. The regression suite, on her real data. */
