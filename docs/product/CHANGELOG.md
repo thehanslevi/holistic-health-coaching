@@ -3,7 +3,12 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
-## 2026-11-18 · v7.2 — No morning brief; the cheapest model for each job (BUILT, not deployed)
+## 2026-11-18 · v7.2 — No morning brief; the cheapest model for each job (LIVE)
+
+**Deployed** with v7.1 on her go (hrl-mkcvca8sv), budget $3 a month
+(`API_MONTHLY_BUDGET_USD` on Vercel production and the code default). Checked
+live: `/api/brief`, `/api/eval` and `/api/usage` return 404; the plan is
+served; Today has no brief card and reads "Your plan starts Thursday".
 
 Hannah: "Get rid of coach's morning brief - that's absurd cost and it's not
 worth it because it still is a shit feature. cheapest model possible for
@@ -24,7 +29,7 @@ everything that will still be effective."
   Haiku's rewrites against the plan check (the key is capped until Dec 1).
   If Haiku can't pass the check, rewrites move to Sonnet 5.5.
 
-## 2026-11-18 · v7.1 — API spend: every call recorded, a monthly budget, far fewer tokens (BUILT, not deployed)
+## 2026-11-18 · v7.1 — API spend: every call recorded, a monthly budget, far fewer tokens (LIVE)
 
 Hannah, after the key's monthly cap was reached: "why did it spend so much",
 then "record it and set rules that minimize API calls and token usage much
