@@ -3,7 +3,7 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
-## 2026-11-18 · v7.0 — The coached plan in the app, direction A "the sheet" (BUILT, not deployed)
+## 2026-11-18 · v7.0 — The coached plan in the app, direction A "the sheet" (LIVE)
 
 Three directions were shown as rendered mocks (A the sheet, B the board, C
 the call); Hannah picked A. Design and what's built: [plan-in-app.md](plan-in-app.md).
@@ -49,13 +49,17 @@ and not hers, showed in red pen on Thursday, and "Put it back" restored the
 original (checked in the database). No real coach rewrite was run: the key
 is capped.
 
+**Deployed** 2026-11-18 evening with v6.16, on her go (hrl-j5vhrxg6f). Checked
+live: the plan API serves plan eight, Today reads "Week 1 of 4 · Your plan
+starts Thursday", and the morning and weekly routes refuse a caller without
+the cron secret.
+
 **Open (next session):**
 1. The app's Anthropic key hit its usage limit (back Dec 1, 00:00 UTC, or
    when she raises it in the Anthropic console). Until then the live coach
    is offline (brief, chat, reviews), and every rewrite would fail; the
    screens say so. The rewrite path has never run with the coach: test it
    first once the key works.
-2. Her go to deploy v6.16 and v7.0 together.
 3. The morning brief and the week card's NEXT still speak of the old
    rotation; they should read the plan.
 4. A new block when this one ends (Dec 13) needs the long run; by hand
@@ -128,7 +132,7 @@ were checked only by the rules.
 6. Deploy v6.16 (logger: add a lift, greyed hints) on her go.
 7. PlansView can't edit `config.week` yet.
 
-## 2026-11-18 · v6.16 — Logger: add any lift; weights are yours to type (BUILT, not deployed)
+## 2026-11-18 · v6.16 — Logger: add any lift; weights are yours to type (LIVE, with v7.0)
 
 Hannah: "I don't like that the lifts only have pre-existing weight ranges and
 I can't input anything manually; what if I lift something that's not in the
