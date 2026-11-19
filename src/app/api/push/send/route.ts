@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { errorResponse } from "@/lib/auth";
 import { pendingRuns } from "@/lib/analytics";
-import { getOrCreateDailyBrief } from "@/lib/brief";
+import { readPlan } from "@/lib/plan-store";
 import { supabase } from "@/lib/supabase";
 import { isSessionLog, type LogRow } from "@/lib/types";
 import { sendPushToAll, type PushPayload } from "@/lib/push";
@@ -13,10 +13,11 @@ import { sessionModeOf } from "@/lib/log-view";
 import { composeMorningPush } from "@/lib/morning-push";
 
 // Daily morning push. Triggered by Vercel Cron (see vercel.json). Composes the
-// notification from any due stairs check, the coach's brief (or, when the coach
-// can't be reached, the plan's next workout) and any pending run-scoring
-// reminder, then fans it out to every stored subscription. A coach failure
-// never stops the push: it used to, silently, from 2026-09-27.
+// notification from any due stairs check, today's sessions from the coached
+// plan (or the rotation's next workout when there's no plan) and any pending
+// run-scoring reminder, then fans it out to every stored subscription. No model
+// call: the coach's morning brief was removed on 2026-11-18 (her call: "absurd
+// cost", "not worth it").
 //
 // Auth: Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`. We also accept
 // the app passcode (?key= or bearer) so the send can be triggered/tested by hand.
@@ -68,16 +69,11 @@ export async function GET(req: NextRequest) {
     const today = todayISO();
     const pending = pendingRuns(logs);
 
-    // The coach's brief, when the model answers. Its failure is logged and the
-    // push goes on without it.
-    let brief: string | null = null;
-    let coachError: string | null = null;
-    try {
-      brief = (await getOrCreateDailyBrief()).content?.trim() || null;
-    } catch (e) {
-      coachError = e instanceof Error ? e.message : String(e);
-      console.error("[push/send] brief failed; sending the computed push", coachError);
-    }
+    // Today's sessions from the coached plan, when there is one. With a plan,
+    // the rotation never speaks: a rest day or a day before the plan starts
+    // names no workout.
+    const todayPlan = await readPlan(today, today);
+    const planToday = todayPlan.sessions.filter((s) => s.status === "planned" && s.discipline !== "rest");
 
     // The plan's own call, computed without the model.
     const [{ config }, sessions, movesRes] = await Promise.all([
@@ -87,15 +83,19 @@ export async function GET(req: NextRequest) {
     ]);
     const moves = (movesRes.data ?? []) as ScheduleMove[];
     const next = nextWorkout({ logs, sessions, config, moves, today, now: new Date(), zone: ATHLETE_TZ });
-    const minutes = config.schedule.targetMinutes ? config.schedule.targetMinutes.join("–") : String(next.minutes);
+    const rotationMinutes = config.schedule.targetMinutes ? config.schedule.targetMinutes.join("–") : String(next.minutes);
     // Only full sessions feed the decision, so only they ask the stairs question.
     const fullOnly = logs.filter((r) => !isSessionLog(r) || sessionModeOf(r.data) === "full");
     const stairs = pendingStairChecks(fullOnly, today, 4, config).sort((a, b) => b.date.localeCompare(a.date))[0];
 
     const composed = composeMorningPush({
       today,
-      brief,
-      next: { label: next.label, date: next.date, minutes },
+      brief: null,
+      next: todayPlan.block
+        ? planToday.length
+          ? { label: planToday.map((s) => s.title).join(" + "), date: today, minutes: String(planToday.reduce((m, s) => m + (s.minutes ?? 0), 0)) }
+          : null
+        : { label: next.label, date: next.date, minutes: rotationMinutes },
       stairs: stairs ? { date: stairs.date, label: sessions[stairs.sessionKey as keyof typeof sessions]?.label ?? stairs.sessionKey } : null,
       run: pending.length ? { dist: pending[0].dist || "" } : null,
     });
@@ -103,16 +103,16 @@ export async function GET(req: NextRequest) {
       title: composed.title,
       body: composed.body,
       url: "/",
-      tag: "morning-brief",
+      tag: "morning",
     };
 
     // ?dry=1 → build the payload but don't send (for inspecting content).
     if (req.nextUrl.searchParams.get("dry") === "1") {
-      return NextResponse.json({ dryRun: true, payload, pending: pending.length, coachError });
+      return NextResponse.json({ dryRun: true, payload, pending: pending.length });
     }
 
     const result = await sendPushToAll(payload);
-    return NextResponse.json({ ...result, payload, coachError });
+    return NextResponse.json({ ...result, payload });
   } catch (e) {
     return errorResponse(e);
   }

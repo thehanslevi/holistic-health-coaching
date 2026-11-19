@@ -3,6 +3,7 @@ import { ZERO_USAGE, addUsage, budgetAllows, recordUsage, type TokenUsage } from
 import { NextRequest, NextResponse } from "next/server";
 import { checkAuth, errorResponse } from "@/lib/auth";
 import { buildCoachCore } from "@/lib/coach-context";
+import { SONNET } from "@/lib/coach-run";
 import { COACH_TOOLS, toolStatusLabel } from "@/lib/coach-tools";
 import { supabase } from "@/lib/supabase";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest) {
     if (userInsertError) throw new Error(userInsertError.message);
 
     const runner = client.beta.messages.toolRunner({
-      model: "claude-opus-4-8",
+      model: SONNET,
       max_tokens: 32000,
       // Adaptive thinking: the model decides how much deliberation a question
       // deserves. "Should I train hard today" is a genuine multi-variable call —
@@ -77,7 +78,7 @@ export async function POST(req: NextRequest) {
       // load, the week so far, whatever the athlete's own status says — and it
       // used to get a single forward pass.
       thinking: { type: "adaptive" },
-      output_config: { effort: "high" },
+      output_config: { effort: "medium" },
       tools: COACH_TOOLS,
       max_iterations: 12,
       system: [
@@ -124,7 +125,7 @@ export async function POST(req: NextRequest) {
         let usage: TokenUsage = ZERO_USAGE;
         let turns = 0;
         const started = Date.now();
-        const record = () => recordUsage({ surface: "chat", model: "claude-opus-4-8", usage, turns, seconds: Math.round((Date.now() - started) / 1000) });
+        const record = () => recordUsage({ surface: "chat", model: SONNET, usage, turns, seconds: Math.round((Date.now() - started) / 1000) });
         try {
           // Outer loop: one pass per model turn. Between passes the runner
           // executes whatever tools the coach asked for.

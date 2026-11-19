@@ -14,7 +14,7 @@ const client = new Anthropic();
 
 // Fast + cheap: cleaning voice needs no reasoning, and low latency matters
 // because chat waits on this before the reply appears.
-const GATE_MODEL = "claude-haiku-4-5-20251001";
+const GATE_MODEL = "claude-haiku-5-5";
 
 // One source of truth for the banned vocabulary, shared with the coach prompt.
 // These are the words/metaphors that read as LLM-wellness copy, not coaching.
@@ -139,7 +139,10 @@ export async function rewriteInVoice(text: string, opts?: { maxWords?: number })
   const gen = async (userContent: string): Promise<string> => {
     const res = await client.messages.create({
       model: GATE_MODEL,
-      max_tokens: 1400,
+      // Haiku 5.5 thinks by default and thinking counts here: room for it, at
+      // low effort (a rewrite in voice needs little).
+      max_tokens: 4000,
+      output_config: { effort: "low" },
       system: VOICE_REWRITE_SYSTEM + lengthRule,
       messages: [{ role: "user", content: userContent }],
     });

@@ -26,9 +26,10 @@ hold for every session and every change.
 **When writing code that calls the model**
 - Every call records its usage (`recordUsage` in `src/lib/api-usage.ts`; runs
   through `runCoach` do it automatically with a `surface` label).
-- Every call is gated: `budgetAllows("essential")` for the morning brief and
-  chat, `budgetAllows("optional")` for everything else. Optional calls stop at
-  70% of `API_MONTHLY_BUDGET_USD` (default $20; set at or below the console cap).
+- Every call is gated: `budgetAllows("essential")` for chat,
+  `budgetAllows("optional")` for everything else. Optional calls stop at
+  70% of `API_MONTHLY_BUDGET_USD` (default $20, which she called far too high:
+  set it from what the app actually costs, below her console cap).
 - Default effort is `medium`. `high` needs a reason in a comment.
 - No lookup tools where the facts can be put in the prompt (plan rewrites have
   none). Each tool call is another full turn re-sending her whole context.
@@ -37,16 +38,18 @@ hold for every session and every change.
 - Call the model only when something changed: no rewrite for a session done as
   planned, no regeneration on a readiness change, no retries beyond one.
 - Prefer one call per day per surface; cache results in the database by date.
-- Don't change which model a surface uses without asking her: that trades
-  quality for cost, and it's her call.
+- Models (her call, 2026-11-18): the cheapest that still does the job.
+  Haiku 5.5 (`HAIKU` in `src/lib/coach-run.ts`) by default; Sonnet 5.5 only
+  where judgment matters and she asked for it. No Opus. Moving a surface to a
+  pricier model needs her OK.
 - Spend never shows in the app. It lives in `hrl_api_usage` and
   `scripts/api-usage.ts`; report it in chat.
 
 **What the app does now**
-- Morning brief: one a day, medium effort, one retry only while under 70%.
-- Brief judge: weekly (Sundays), no regeneration.
-- Plan rewrites: only after a partial session, an unplanned workout, or a
+- No morning brief (removed 2026-11-18, her call). The 8 am push calls no model.
+- Plan rewrites (Haiku): only after a partial session, an unplanned workout, or a
   missed key or strength session; at most one after-save rewrite a day; no
   lookup tools; medium effort; four turns at most.
-- Next week's days: Sunday, same limits.
-- Chat, program review, weekly review: on her request only.
+- Next week's days (Haiku): Sunday, same limits.
+- Weekly review (Haiku), chat and program review (Sonnet): on her request only.
+- Designing a new block (Sonnet): a script, on her OK, with `--spend`.

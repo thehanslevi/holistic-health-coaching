@@ -1,6 +1,6 @@
 import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import { ACTIVITIES, HER_ACTIVITIES, activitiesText, careNames, careShelf, careText } from "@/lib/activities";
-import { runCoach, type CoachRun } from "@/lib/coach-run";
+import { HAIKU, SONNET, runCoach, type CoachRun } from "@/lib/coach-run";
 import { COACH_REVIEW_TOOLS } from "@/lib/coach-tools";
 import { daysAgoISO, todayISO } from "@/lib/day";
 import { buildLibrary, libraryText } from "@/lib/library";
@@ -230,6 +230,8 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
     // re-sends her whole context, so the turn limit is the other big lever.
     effort: input.effort ?? "medium",
     surface: "plan_dry_run",
+    // Designing a block is the hardest planning the app asks for.
+    model: SONNET,
     onTurnEnd: () =>
       !block
         ? "You haven't handed in the block. Hand it in now with submit_block, then the days with submit_week."
@@ -326,6 +328,8 @@ export async function rewriteDays(input: {
     effort: "medium",
     maxIterations: 4,
     surface: input.surface ?? "rewrite",
+    // The block is fixed and the check sends back anything wrong: Haiku's job.
+    model: HAIKU,
     onTurnEnd: () => (!accepted ? "The days aren't accepted yet. Hand them in with submit_week, fixing anything the check sent back." : null),
     prompt: rewritePrompt({
       from: input.from,

@@ -11,7 +11,10 @@
 import { supabase } from "@/lib/supabase";
 
 /** List prices per million tokens [input, output] (Claude API, 2026-11). */
+// Haiku 5.5's rate is for prompts up to 100K tokens; this app's stay well under.
 const PRICES: Record<string, [number, number]> = {
+  "claude-haiku-5-5": [0.1, 0.5],
+  "claude-sonnet-5-5": [2, 10],
   "claude-opus-4-8": [5, 25],
   "claude-sonnet-4-6": [3, 15],
   "claude-haiku-4-5-20251001": [1, 5],

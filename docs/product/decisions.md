@@ -2,6 +2,20 @@
 
 Decisions that shape the product, with the reason. Newest first.
 
+## 2026-11-18 (API spend)
+
+- **The coach's morning brief is gone.** Her words: "that's absurd cost and
+  it's not worth it because it still is a shit feature." Today no longer has
+  the brief card; the 8 am push names the plan's sessions instead, with no
+  model call; the nightly brief judge went with it.
+- **The cheapest model that still does each job.** Haiku 5.5 for plan
+  rewrites, next week's days, the weekly review and the voice rewrite (narrow
+  work, and the code checks every plan). Sonnet 5.5 for designing a block,
+  chat and the program review (judgment, on her request only). No Opus.
+- **Spend is recorded, never shown in the app.** A $20 monthly cap was too
+  high ("at $20 a month I would pay for a pre-built, professional-level
+  app"); the budget is to be set from what the app actually costs now.
+
 ## 2026-11-18 (coached plan, dry run)
 
 - **Volt becomes a coached plan, not a fixed rotation.** Hannah: the app is

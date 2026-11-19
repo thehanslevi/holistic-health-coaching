@@ -17,9 +17,7 @@ import NextWorkout from "@/components/today/NextWorkout";
 import PlanToday from "@/components/plan/PlanToday";
 import { cycleChip, cyclePractical, type CycleState } from "@/lib/cycle";
 import { freshness } from "@/lib/freshness";
-import { primeVoices, speak, speechSupported, stopSpeaking } from "@/lib/speech";
-import { Button, Dots, inputClass } from "@/components/ui";
-import BriefWhy, { type BriefInputs } from "@/components/today/BriefWhy";
+import { Button, inputClass } from "@/components/ui";
 import { useApp } from "@/components/AppShell";
 import CalendarOverlay from "@/components/today/CalendarOverlay";
 import PushOptIn from "@/components/today/PushOptIn";
@@ -227,11 +225,6 @@ function StairsCheckCard({ item, question }: { item: PendingStairs; question: st
 export default function TodayView() {
   const { logs, goTrain, setTab, activePhase, planConfig, watch, plan } = useApp();
   const [checkin, setCheckin] = useState<Checkin | null | undefined>(undefined);
-  const [brief, setBrief] = useState<string | null>(null);
-  const [briefInputs, setBriefInputs] = useState<BriefInputs | null>(null);
-  const [briefLoading, setBriefLoading] = useState(false);
-  // Set when the coach can't reach its model: why, and the last day it wrote.
-  const [briefOffline, setBriefOffline] = useState<{ reason: string; lastBrief: string | null } | null>(null);
   const [calOpen, setCalOpen] = useState(false);
   const [health, setHealth] = useState<HealthRow[]>([]);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
@@ -241,7 +234,7 @@ export default function TodayView() {
 
   // No named "next session" on Today — the day leads with how she's arriving
   // (feel + a quiet cycle/sleep/HRV factor row), then the weekly mix, not a
-  // workout the app says is due. The coach brief carries the nuanced call.
+  // workout the app says is due.
   const phaseFocus = activePhase?.focus?.split(/[;,]/)[0]?.trim().toUpperCase() ?? "";
 
   // Readiness
@@ -250,38 +243,6 @@ export default function TodayView() {
       .then((rows) => setCheckin(rows.find((r) => r.date === today) ?? null))
       .catch(() => setCheckin(null));
   }, [today]);
-
-  // Morning brief — refreshes when readiness changes
-  const loadBrief = useCallback(() => {
-    setBriefLoading(true);
-    fetch("/api/brief")
-      .then(async (res) => {
-        const body = await res.json().catch(() => null);
-        if (res.ok && body) {
-          setBrief(body.content || null);
-          setBriefInputs(body.inputs ?? null);
-          setBriefOffline(null);
-        } else {
-          setBrief(null);
-          setBriefInputs(null);
-          setBriefOffline(
-            body?.error === "coach_offline"
-              ? { reason: String(body.reason ?? ""), lastBrief: body.lastBrief ?? null }
-              : { reason: "The brief didn't load.", lastBrief: null },
-          );
-        }
-      })
-      .catch(() => {
-        setBrief(null);
-        setBriefInputs(null);
-        setBriefOffline({ reason: "Couldn't reach Volt.", lastBrief: null });
-      })
-      .finally(() => setBriefLoading(false));
-  }, []);
-
-  useEffect(() => {
-    if (checkin !== undefined) loadBrief();
-  }, [checkin, loadBrief]);
 
   const submitReadiness = async (readiness: Readiness) => {
     setCheckin({ date: today, readiness, note: null });
@@ -337,20 +298,6 @@ export default function TodayView() {
       .then((r) => setCycle(r.state))
       .catch(() => {});
   }, []);
-  // Voice: read the morning brief aloud (built-in speech)
-  const [speaking, setSpeaking] = useState(false);
-  useEffect(() => primeVoices(), []);
-  const toggleBriefAudio = () => {
-    if (speaking) {
-      stopSpeaking();
-      setSpeaking(false);
-      return;
-    }
-    if (!brief) return;
-    setSpeaking(true);
-    speak(brief, { rate: 0.98, onEnd: () => setSpeaking(false) });
-  };
-
   // Stats
   const lastRun = useMemo(() => logs.find(isRunLog), [logs]);
   const lastRunTraffic = lastRun
@@ -566,43 +513,6 @@ export default function TodayView() {
 
       {/* Morning coach push opt-in */}
       <PushOptIn />
-
-      {/* Coach brief */}
-      <div className="mt-5 border-l-[3px] border-accent pl-3.5 py-0.5">
-        <div className="flex items-center justify-between mb-1.5">
-          <span className="label">Coach · this morning</span>
-          {brief && speechSupported() && (
-            <button
-              onClick={toggleBriefAudio}
-              className="display text-[10px] tracking-[0.1em] text-muted hover:text-accent transition-colors cursor-pointer inline-flex items-center gap-1"
-              aria-label={speaking ? "Stop reading" : "Read brief aloud"}
-            >
-              {speaking ? "◼ Stop" : "▶ Listen"}
-            </button>
-          )}
-        </div>
-        {briefLoading && !brief ? (
-          <Dots />
-        ) : brief ? (
-          <>
-            <div className="text-[14px] leading-relaxed text-muted">{brief}</div>
-            <BriefWhy inputs={briefInputs} />
-          </>
-        ) : briefOffline ? (
-          <div className="text-[13px] text-muted leading-relaxed">
-            <span className="text-hold">
-              Coach offline
-              {briefOffline.lastBrief
-                ? ` since ${new Date(`${briefOffline.lastBrief}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
-                : ""}
-              .
-            </span>{" "}
-            {briefOffline.reason} Nothing else on this screen needs it.
-          </div>
-        ) : (
-          <div className="text-[13px] text-faint">No brief yet today.</div>
-        )}
-      </div>
 
       {/* Stat board */}
       <div className="grid grid-cols-3 gap-px bg-line border border-line mt-6">

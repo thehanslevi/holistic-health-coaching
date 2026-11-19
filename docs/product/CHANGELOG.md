@@ -3,6 +3,27 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-18 · v7.2 — No morning brief; the cheapest model for each job (BUILT, not deployed)
+
+Hannah: "Get rid of coach's morning brief - that's absurd cost and it's not
+worth it because it still is a shit feature. cheapest model possible for
+everything that will still be effective."
+
+- **Brief removed:** the Today card, `/api/brief`, the brief writer, the
+  "why did it say that" panel, the brief judge and its cron. The 8 am push
+  names today's sessions from the plan (no model call); with a plan, it never
+  falls back to the old rotation. The push card reads "Morning plan".
+- **Models:** Haiku 5.5 ($0.10 / $0.50 per million tokens) for plan rewrites,
+  next week's days, the weekly review and the voice rewrite; Sonnet 5.5
+  ($2 / $10) for designing a block, chat and the program review. Opus is no
+  longer used anywhere. The voice rewrite runs at low effort with room for
+  Haiku 5.5's thinking.
+- **Checks:** build clean, 229 tests pass, no new lint errors. In the browser:
+  Today has no brief card and makes no brief call; the push dry run reads
+  "Open Volt to see today's plan" on a day the plan has nothing. Not checked:
+  Haiku's rewrites against the plan check (the key is capped until Dec 1).
+  If Haiku can't pass the check, rewrites move to Sonnet 5.5.
+
 ## 2026-11-18 · v7.1 — API spend: every call recorded, a monthly budget, far fewer tokens (BUILT, not deployed)
 
 Hannah, after the key's monthly cap was reached: "why did it spend so much",

@@ -28,7 +28,12 @@ type CoachToolset =
 // This is the non-streaming counterpart to the chat route: same model, same
 // thinking, same tools, run to completion instead of streamed.
 
-const MODEL = "claude-opus-4-8";
+// The cheapest model that does each job (her call, 2026-11-18): Haiku for the
+// narrow, code-checked work (rewrites, next week, the weekly review), Sonnet
+// for judgment she asks for (a new block, chat, the program review).
+export const HAIKU = "claude-haiku-5-5";
+export const SONNET = "claude-sonnet-5-5";
+export type CoachModel = typeof HAIKU | typeof SONNET;
 
 /** What the coach saw and did, kept so a wrong answer can be explained. */
 export type CoachRun = {
@@ -52,8 +57,9 @@ export async function runCoach({
   maxIterations = 12,
   stream = false,
   onTurnEnd,
-  effort = "high",
+  effort = "medium",
   surface = "other",
+  model = HAIKU,
 }: {
   prompt: string;
   tools: CoachToolset;
@@ -78,9 +84,10 @@ export async function runCoach({
    * to send back and keep it working (at most twice), or null to stop.
    */
   onTurnEnd?: (message: Anthropic.Beta.BetaMessage) => string | null;
-  /** How hard the model thinks. A rewrite inside the app's five minutes runs
-   *  at "medium"; everything else at "high". */
+  /** How hard the model thinks: "medium" unless there's a reason. */
   effort?: "low" | "medium" | "high";
+  /** Haiku unless the job needs Sonnet's judgment (see above). */
+  model?: CoachModel;
   /** What this run is for, in the API usage record (src/lib/api-usage.ts). */
   surface?: Surface;
 }): Promise<CoachRun> {
@@ -105,7 +112,7 @@ export async function runCoach({
   })) as unknown as CoachToolset;
 
   const params = {
-    model: MODEL,
+    model,
     max_tokens: maxTokens,
     thinking: { type: "adaptive" as const },
     output_config: { effort },
@@ -167,7 +174,7 @@ export async function runCoach({
     ok = true;
   } finally {
     // Recorded whether the run finished or not: a failed run still costs.
-    await recordUsage({ surface, model: MODEL, usage, turns: stops.length, seconds: Math.round((Date.now() - started) / 1000), ok });
+    await recordUsage({ surface, model, usage, turns: stops.length, seconds: Math.round((Date.now() - started) / 1000), ok });
   }
 
   const text = (final?.content ?? [])
@@ -176,5 +183,5 @@ export async function runCoach({
     .join("")
     .trim();
 
-  return { text, context, lookups, model: MODEL, generated_at: new Date().toISOString(), stops };
+  return { text, context, lookups, model, generated_at: new Date().toISOString(), stops };
 }

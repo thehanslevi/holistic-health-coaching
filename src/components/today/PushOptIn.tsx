@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { apiRaw } from "@/lib/client";
 
-// "Morning coach" push opt-in. Shows a full card until enabled, then collapses
+// "Morning plan" push opt-in. Shows a full card until enabled, then collapses
 // to a one-line strip with Test / Off. All setup is one tap: request
 // permission → subscribe → store on the server (see /api/push/subscribe).
 
@@ -160,7 +160,7 @@ export default function PushOptIn() {
         <div className="flex items-center gap-2">
           <span className="text-hold text-[13px] leading-none">🔔</span>
           <span className="display text-[13px] tracking-[0.1em] text-ink">
-            Morning coach blocked
+            Morning plan blocked
           </span>
         </div>
         <div className="text-[12.5px] text-muted mt-1.5 leading-relaxed">
@@ -217,19 +217,19 @@ export default function PushOptIn() {
       <div className="flex items-center gap-2">
         <span className="text-accent text-[14px] leading-none">🔔</span>
         <span className="display text-[13px] tracking-[0.1em] text-ink">
-          Morning coach
+          Morning plan
         </span>
       </div>
       <div className="text-[12.5px] text-muted mt-2 leading-relaxed">
-        Get your brief, red-flag signals, and reminders pushed to your phone every
-        morning at 8 AM. One tap — that&apos;s all the setup.
+        Today&apos;s sessions, the morning check and run reminders on your phone at
+        8 AM.
       </div>
       <button
         onClick={enable}
         disabled={busy}
         className="display w-full bg-accent text-accent-ink text-[14px] tracking-[0.1em] py-3 mt-3 hover:brightness-110 disabled:bg-surface-3 disabled:text-faint transition-colors cursor-pointer"
       >
-        {busy ? "Turning on…" : "Turn on morning coach"}
+        {busy ? "Turning on…" : "Turn on morning plan"}
       </button>
     </div>
   );

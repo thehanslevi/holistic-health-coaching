@@ -15,10 +15,6 @@
     {
       "path": "/api/recalibration/run",
       "schedule": "0 14 1 * *"
-    },
-    {
-      "path": "/api/eval",
-      "schedule": "20 11 * * 0"
     }
   ]
 }
