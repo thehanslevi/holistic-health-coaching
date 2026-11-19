@@ -13,8 +13,9 @@ on a plan that couldn't pass); daily use was small.
 
 **Recorded:** every call writes its tokens and list-price cost to
 `hrl_api_usage` (migration 0012): coach runs, chat, the brief judge, the voice
-gate, dry runs. The Coach screen shows "API this month $x of $20".
-`scripts/api-usage.ts` prints the month by surface, free.
+gate, dry runs. `scripts/api-usage.ts` prints the month by surface, free. Not
+shown in the app: a spend line on the Coach screen was built and taken out the
+same night ("I don't want that on display in the app").
 
 **Budget:** `API_MONTHLY_BUDGET_USD` (default $20). Optional calls (rewrites,
 next week, the brief's retry, reviews, dry runs) stop at 70%; the brief and
@@ -35,7 +36,7 @@ and print their cost.
 **Rules for every session:** AGENTS.md "API spend rules".
 
 **Checks:** 229 tests pass (new: cost math); typecheck and lint clean; the
-dry run refuses without `--spend`; the Coach line reads $0.00 of $20 locally.
+dry run refuses without `--spend`.
 Not checked: a real recorded call (the key is capped until Dec 1).
 
 ## 2026-11-18 · v7.0 — The coached plan in the app, direction A "the sheet" (LIVE)

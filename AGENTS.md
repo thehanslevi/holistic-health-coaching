@@ -39,6 +39,8 @@ hold for every session and every change.
 - Prefer one call per day per surface; cache results in the database by date.
 - Don't change which model a surface uses without asking her: that trades
   quality for cost, and it's her call.
+- Spend never shows in the app. It lives in `hrl_api_usage` and
+  `scripts/api-usage.ts`; report it in chat.
 
 **What the app does now**
 - Morning brief: one a day, medium effort, one retry only while under 70%.

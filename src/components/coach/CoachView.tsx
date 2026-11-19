@@ -20,7 +20,6 @@ import {
 } from "@/components/ui";
 import { useApp } from "@/components/AppShell";
 import ShareWeek from "@/components/ShareWeek";
-import ApiSpend from "@/components/coach/ApiSpend";
 import StatusPanel from "@/components/coach/StatusPanel";
 import { useVoiceRecorder } from "@/lib/useVoiceRecorder";
 import { primeVoices, speak } from "@/lib/speech";
@@ -271,8 +270,6 @@ export default function CoachView() {
         <div className="mb-4">
           <ShareWeek variant="inline" />
         </div>
-
-        <ApiSpend />
 
         {conversations.length === 0 ? (
           <EmptyState
