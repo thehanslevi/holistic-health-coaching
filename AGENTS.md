@@ -28,8 +28,8 @@ hold for every session and every change.
   through `runCoach` do it automatically with a `surface` label).
 - Every call is gated: `budgetAllows("essential")` for chat,
   `budgetAllows("optional")` for everything else. Optional calls stop at
-  70% of `API_MONTHLY_BUDGET_USD` (default $20, which she called far too high:
-  set it from what the app actually costs, below her console cap).
+  70% of `API_MONTHLY_BUDGET_USD` ($3 a month, her number, 2026-11-18; she
+  called $20 insane).
 - Default effort is `medium`. `high` needs a reason in a comment.
 - No lookup tools where the facts can be put in the prompt (plan rewrites have
   none). Each tool call is another full turn re-sending her whole context.

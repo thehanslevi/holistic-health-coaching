@@ -6,7 +6,7 @@
 // Sunday week, the brief's retry, the weekly judge, program reviews, dry runs)
 // ask budgetAllows("optional") first and stop at 70% of the month's budget;
 // essential ones (the morning brief, chat) stop at 100%. The budget is
-// API_MONTHLY_BUDGET_USD, default $20; set it at or below the console cap.
+// API_MONTHLY_BUDGET_USD: $3 a month, her number (2026-11-18).
 
 import { supabase } from "@/lib/supabase";
 
@@ -42,7 +42,7 @@ export function costUSD(model: string, u: TokenUsage): number {
   return (u.input * inp + u.cacheWrite * inp * 1.25 + u.cacheRead * inp * 0.1 + u.output * out) / 1_000_000;
 }
 
-export const MONTHLY_BUDGET_USD = Math.max(1, Number(process.env.API_MONTHLY_BUDGET_USD) || 20);
+export const MONTHLY_BUDGET_USD = Math.max(1, Number(process.env.API_MONTHLY_BUDGET_USD) || 3);
 /** Share of the budget after which optional calls stop. */
 export const OPTIONAL_SHARE = 0.7;
 
