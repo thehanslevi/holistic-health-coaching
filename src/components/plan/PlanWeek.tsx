@@ -9,6 +9,7 @@ import { useMemo } from "react";
 import { todayISO } from "@/lib/program";
 import { blockWeekOf, hoursText, sheetMinutes, sheetWeek } from "@/lib/plan-view";
 import { useApp } from "@/components/AppShell";
+import { isRunLog, isSessionLog, isXtrainLog } from "@/lib/types";
 import { PenNote, RewriteStatus, weekLine } from "@/components/plan/plan-bits";
 
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -23,7 +24,13 @@ const shortLift = (name: string) =>
     .replace(/\bDumbbell\b/gi, "DB");
 
 export default function PlanWeek() {
-  const { plan, planConfig } = useApp();
+  const { plan, planConfig, logs } = useApp();
+  const linked = new Set(plan.sessions.map((s) => s.logId).filter(Boolean));
+  // Done but not in the plan (a workout she picked herself): shown, not hidden.
+  const extraOn = (date: string) =>
+    logs
+      .filter((r) => r.logged_at.slice(0, 10) === date && !linked.has(r.id))
+      .map((r) => (isSessionLog(r) ? (r.data.sessionLabel ?? `Gym ${r.session_key ?? ""}`.trim()) : isRunLog(r) ? "Run" : isXtrainLog(r) ? String(r.data.modality ?? "Activity") : "Workout"));
   const today = todayISO();
   const days = useMemo(() => sheetWeek(plan, today), [plan, today]);
   const block = plan.block;
@@ -55,7 +62,7 @@ export default function PlanWeek() {
         {days.map((d) => {
           const isToday = d.date === today;
           const live = d.sessions;
-          const allDone = live.length > 0 && live.every((s) => s.discipline === "rest" || s.status === "done");
+          const allDone = live.some((s) => s.discipline !== "rest") && live.every((s) => s.discipline === "rest" || s.status === "done");
           const key = live.some((s) => s.key);
           return (
             <div
@@ -67,12 +74,18 @@ export default function PlanWeek() {
                   {dayLabel(d.date)}
                 </span>
                 <span className="text-[13px] leading-snug">
-                  {live.length === 0 && <span className="text-faint">Nothing planned</span>}
+                  {live.length === 0 && !extraOn(d.date).length && <span className="text-faint">Nothing planned</span>}
                   {live.map((s, i) => (
                     <span key={s.id} className={s.discipline === "rest" ? "text-faint" : s.status === "missed" ? "text-stop line-through decoration-stop" : "text-ink"}>
                       {i > 0 ? " · " : ""}
                       {weekLine(s)}
                       {s.status === "partial" ? " (part)" : ""}
+                    </span>
+                  ))}
+                  {extraOn(d.date).map((name, i) => (
+                    <span key={`x${i}`} className="text-ink">
+                      {live.length || i > 0 ? " · " : ""}
+                      {name} <span className="text-accent">✓</span> <span className="text-faint text-[11px]">not planned</span>
                     </span>
                   ))}
                 </span>

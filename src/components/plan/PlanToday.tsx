@@ -7,6 +7,7 @@
 
 import { useMemo } from "react";
 import { todayISO } from "@/lib/program";
+import { addDaysISO, mondayOfISO } from "@/lib/week-plan";
 import { blockWeekOf, effortOf, hoursText, redPen, type PlanSession } from "@/lib/plan-view";
 import { useApp } from "@/components/AppShell";
 import { PenNote, RewriteStatus, placeOf } from "@/components/plan/plan-bits";
@@ -58,6 +59,44 @@ const STATUS: Partial<Record<PlanSession["status"], { text: string; cls: string 
   partial: { text: "Partly done", cls: "text-hold" },
   missed: { text: "Missed", cls: "text-stop" },
 };
+
+/** Any workout, whatever the plan says (2026-11-23, her ask): this week's
+ *  other planned sessions, either gym workout, a run or another activity.
+ *  Whatever she logs is matched to the plan afterwards. */
+function SomethingElse() {
+  const { plan, planConfig, sessions, goTrain } = useApp();
+  const today = todayISO();
+  const monday = mondayOfISO(today);
+  const sunday = addDaysISO(monday, 6);
+  const others = plan.sessions
+    .filter((s) => s.status === "planned" && s.discipline !== "rest" && s.date !== today && s.date >= monday && s.date <= sunday)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.slot - b.slot);
+  const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" });
+  const chip = "display text-[12px] tracking-[0.06em] border border-line-strong text-ink px-2.5 py-1.5 cursor-pointer hover:border-accent hover:text-accent transition-colors";
+  return (
+    <div className="mt-5">
+      <div className="label">Or do something else</div>
+      <div className="flex flex-wrap gap-1.5 mt-2">
+        {others.map((s) => (
+          <button key={s.id} className={chip} onClick={() => goTrain({ type: "planned", sessionId: s.id })}>
+            {s.discipline === "strength" ? s.title : s.discipline === "run" ? `Run ${s.minutes ?? ""}`.trim() : (s.activity ?? s.title)} · {day(s.date)}
+          </button>
+        ))}
+        {planConfig.sequence.map((k) => (
+          <button key={k} className={chip} onClick={() => goTrain({ type: "session", sessionKey: k })}>
+            {sessions[k]?.label ?? `Gym ${k}`}
+          </button>
+        ))}
+        <button className={chip} onClick={() => goTrain({ type: "run" })}>
+          A run
+        </button>
+        <button className={chip} onClick={() => goTrain({ type: "xtrain" })}>
+          Another activity
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function PlanToday() {
   const { plan, planConfig, goTrain } = useApp();
@@ -121,7 +160,7 @@ export default function PlanToday() {
             {s.discipline !== "strength" && (s.detail || effortOf(s)) && (
               <div className="text-[13px] text-muted mt-1.5 leading-snug">{s.detail}</div>
             )}
-            <div className="text-[13px] text-muted mt-1.5 leading-snug">{s.purpose}</div>
+            {mark?.why !== s.purpose && <div className="text-[13px] text-muted mt-1.5 leading-snug">{s.purpose}</div>}
             {mark && <PenNote mark={mark} />}
             {s.discipline === "strength" && s.status === "planned" && <Lifts s={s} />}
             {s.status === "planned" &&
@@ -149,6 +188,7 @@ export default function PlanToday() {
           </div>
         ))}
       <RewriteStatus />
+      <SomethingElse />
     </div>
   );
 }

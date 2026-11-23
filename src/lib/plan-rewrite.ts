@@ -14,7 +14,7 @@ import { setsByExercise } from "@/lib/log-view";
 import { budgetAllows } from "@/lib/api-usage";
 import { supabase } from "@/lib/supabase";
 import { addDaysISO, mondayOfISO } from "@/lib/week-plan";
-import { activeBlock, applyRewrite, beginRewrite, failRewrite, linkLog, readPlan } from "@/lib/plan-store";
+import { activeBlock, applyRewrite, beginRewrite, failRewrite, linkLog, readPlan, reconcilePlan } from "@/lib/plan-store";
 import { rewriteRange, type PlanSession, type RewriteTrigger } from "@/lib/plan-view";
 import { SHEET_HOLDS, rewriteDays } from "@/lib/week-writer";
 
@@ -131,6 +131,8 @@ export async function afterLogSaved(row: LogRow): Promise<RewriteOutcome | null>
     if (!(await activeBlock())) return null;
     const { config } = await getActivePlanConfig();
     const session = await linkLog(row, config.week?.countsAs);
+    // No model needed: strength order follows what she did, late logs count.
+    await reconcilePlan(todayISO(), config.week?.countsAs);
     if (isXtrainLog(row) && RECOVERY.has(String(row.data.modality ?? "").toLowerCase())) return null;
     if (session && session.status === "done") return { status: "skipped", why: "Done as planned; nothing to change." };
     if (await rewroteToday("logged")) return { status: "skipped", why: "Already rewrote after a session today." };

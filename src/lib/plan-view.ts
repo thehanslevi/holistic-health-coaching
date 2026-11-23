@@ -194,6 +194,102 @@ export function planRewrite(current: PlanSession[], draft: PlannedDay[], from: s
   return out;
 }
 
+// ─── Adjusting without the model (2026-11-23) ─────────────────────────────────
+// The plan used to change only when the coach rewrote it, and when the API was
+// cut off it froze: a B done Friday left the plan showing B on Monday. These
+// rules need no model.
+
+/** The rotation workout a strength session is ("Full Body B" → "B"). */
+export function workoutKeyOf(title: string | undefined): string | null {
+  const last = (title ?? "").trim().split(/\s+/).pop() ?? "";
+  return /^[A-Z]$/.test(last) ? last : null;
+}
+
+const WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const weekdayOf = (iso: string) => WEEKDAY[new Date(`${iso}T12:00:00Z`).getUTCDay()];
+
+/**
+ * The next strength session is the other workout from the last one she did
+ * (A after B, B after A). Planned strength sessions from `from` on that break
+ * the alternation take the right workout's content, copied from the plan's
+ * own session of that workout. Returns only the sessions that change.
+ */
+export function resequence(
+  sessions: PlanSession[],
+  last: { key: string; date: string } | null,
+  from: string,
+  keys: string[] = ["A", "B"],
+  /** Sessions she put back after a reorder: they stay as they are. */
+  kept: Set<string> = new Set(),
+): { before: PlanSession; after: PlannedDay }[] {
+  if (!last || !keys.includes(last.key) || keys.length !== 2) return [];
+  const other = (k: string) => (k === keys[0] ? keys[1] : keys[0]);
+  const live = sessions.filter((s) => s.status !== "replaced");
+  const upcoming = live
+    .filter((s) => s.discipline === "strength" && s.status === "planned" && s.date >= from && keys.includes(workoutKeyOf(s.title) ?? ""))
+    .sort(bySlot);
+  // Content for each workout: the nearest planned session of it, else any.
+  const template = (key: string, date: string): PlanSession | undefined => {
+    const pool = live.filter((s) => s.discipline === "strength" && workoutKeyOf(s.title) === key);
+    const byDistance = (a: PlanSession, b: PlanSession) => Math.abs(daysBetween(date, a.date)) - Math.abs(daysBetween(date, b.date));
+    return pool.filter((s) => s.status === "planned").sort(byDistance)[0] ?? pool.sort(byDistance)[0];
+  };
+  const out: { before: PlanSession; after: PlannedDay }[] = [];
+  let prev = last.key;
+  upcoming.forEach((s, i) => {
+    if (kept.has(s.id)) {
+      prev = workoutKeyOf(s.title) ?? prev;
+      return;
+    }
+    const want = other(prev);
+    if (workoutKeyOf(s.title) !== want) {
+      const t = template(want, s.date);
+      if (t) {
+        const why = i === 0 ? `You did ${last.key} on ${weekdayOf(last.date)}, so ${want} comes next.` : `${want} follows ${prev} in the rotation.`;
+        out.push({
+          before: s,
+          after: {
+            date: s.date,
+            discipline: "strength",
+            title: t.title,
+            key: s.key,
+            minutes: t.minutes,
+            purpose: why,
+            ...(t.lifts ? { lifts: t.lifts } : {}),
+            ...(t.care ? { care: t.care } : {}),
+            changeWhy: why,
+          },
+        });
+      }
+    }
+    prev = want;
+  });
+  return out;
+}
+
+/** What a logged or Watch workout matches in the plan: same kind, same
+ *  Monday–Sunday week, the closest date first, still planned or marked missed.
+ *  Strength done on another day must be the same workout (A for A). */
+export function matchSession(
+  sessions: PlanSession[],
+  done: { date: string; kind: string; workoutKey?: string | null; anyDay?: boolean },
+  fits: (s: PlanSession) => boolean,
+  taken: Set<string> = new Set(),
+): PlanSession | null {
+  const monday = mondayOfISO(done.date);
+  const sunday = addDaysISO(monday, 6);
+  const open = sessions.filter(
+    (s) => (s.status === "planned" || s.status === "missed") && !taken.has(s.id) && s.date >= monday && s.date <= sunday && fits(s),
+  );
+  const sameDay = open.filter((s) => s.date === done.date).sort(bySlot);
+  if (sameDay.length) return sameDay[0];
+  if (done.anyDay === false) return null;
+  const other = open
+    .filter((s) => (done.kind === "strength" ? !!done.workoutKey && workoutKeyOf(s.title) === done.workoutKey : true))
+    .sort((a, b) => Math.abs(daysBetween(done.date, a.date)) - Math.abs(daysBetween(done.date, b.date)) || a.date.localeCompare(b.date));
+  return other[0] ?? null;
+}
+
 /** Days a rewrite covers: from the day it was set off (when something on that
  *  day is still to do) through Sunday. Null when nothing is left this week. */
 export function rewriteRange(sessions: PlanSession[], date: string): { from: string; to: string } | null {

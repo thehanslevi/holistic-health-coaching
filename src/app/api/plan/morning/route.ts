@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { errorResponse } from "@/lib/auth";
 import { todayISO } from "@/lib/day";
 import { getActivePlanConfig } from "@/lib/program-server";
-import { markMissed } from "@/lib/plan-store";
+import { markMissed, reconcilePlan } from "@/lib/plan-store";
 import { dayWord, rewriteAfter } from "@/lib/plan-rewrite";
 import { addDaysISO } from "@/lib/week-plan";
 
@@ -28,7 +28,11 @@ export async function GET(req: NextRequest) {
   try {
     const yesterday = addDaysISO(todayISO(), -1);
     const { config } = await getActivePlanConfig();
+    // First what her record already shows (late logs, Watch workouts), then
+    // what's missed, then the strength order. None of it calls the model.
+    await reconcilePlan(todayISO(), config.week?.countsAs);
     const missed = await markMissed(yesterday, config.week?.countsAs);
+    await reconcilePlan(todayISO(), config.week?.countsAs);
     if (!missed.length) return NextResponse.json({ yesterday, missed: [] });
     // API spend rules (2026-11-18): a missed easy session is marked, not
     // rewritten around; a missed key or strength session moves the week.

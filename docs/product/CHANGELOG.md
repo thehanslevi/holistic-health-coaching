@@ -3,6 +3,46 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-23 · v7.3 — The plan follows what she does, with or without the model (BUILT, not deployed)
+
+Hannah, Monday Nov 23: Today said Full Body B the day after she did B; the
+week card said she had no aerobic work; "why does this app seem to become
+worse and worse the more work I put into it?" What the record showed: her
+Friday B was saved as Wednesday's (a workout begun Wednesday and finished
+Friday kept its first date); the plan could only adjust by calling the model,
+and all three tries since Friday failed on the API cap, so it stayed as
+written Wednesday; and the old rotation card ("NEXT: Full Body A", counting
+only what was done) sat under the plan, contradicting it.
+
+**Her record (her OK):** the B log moved from Nov 18 to Nov 20 and linked to
+that day's 50-minute Watch strength workout (5:00–5:50 pm, saved 5:48 pm).
+
+**Changed:**
+1. The logger asks which day a resumed workout belongs to when it was begun on
+   an earlier day. A planned session started on another day logs on the day
+   it's done.
+2. No model needed for the plan to follow her: the next strength session is the
+   other workout from her last one (red pen: "You did B on Friday, so A comes
+   next."; a put-back sticks); a planned session done on another day of the
+   same week counts (strength: the same workout); a late log turns "missed"
+   into done; Watch workouts with no log count. Runs on every plan read, after
+   each save and in the morning run. Sunday: when the coach can't write next
+   week, this week is copied forward at the block's targets.
+3. Today: the old rotation week card and "Alternate A → B" are gone when a plan
+   exists; the plan's week shows each day's sessions, done or missed, anything
+   done that wasn't planned, and counts by kind (aerobic included).
+4. Any workout, any day: "Or do something else" under today's sessions lists
+   the week's other sessions, either gym workout, a run or another activity.
+   Whatever she logs is matched to the plan afterwards.
+
+**Applied to her plan (no model):** Monday became A, Wednesday B, Saturday A.
+
+**Checks:** build clean; 233 tests pass (new: her week's reorder, a put-back
+sticking, matching across days). In the browser on her real data: Today shows
+Full Body A with the reason, the week strip and the any-workout row; a resumed
+draft dated Friday asked "Which day is it for?" and Today moved it; no writes
+from the test tab. Not checked on her phone.
+
 ## 2026-11-18 · v7.2 — No morning brief; the cheapest model for each job (LIVE)
 
 **Deployed** with v7.1 on her go (hrl-mkcvca8sv), budget $3 a month

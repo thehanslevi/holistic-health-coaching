@@ -6,8 +6,8 @@
 // said is always on record.
 
 import { supabase } from "@/lib/supabase";
-import { kindOf, type BlockDraft, type PlannedDay, type WeekDraft, type WeekShape } from "@/lib/week-plan";
-import { planRewrite, type PlanBlock, type PlanChange, type PlanRewrite, type PlanSession, type PlanSessionStatus, type PlanState, type RewriteTrigger } from "@/lib/plan-view";
+import { addDaysISO, daysBetween, kindOf, mondayOfISO, type BlockDraft, type PlannedDay, type WeekDraft, type WeekShape } from "@/lib/week-plan";
+import { matchSession, planRewrite, resequence, type PlanBlock, type PlanChange, type PlanRewrite, type PlanSession, type PlanSessionStatus, type PlanState, type RewriteTrigger } from "@/lib/plan-view";
 import { isRunLog, isSessionLog, isXtrainLog, type LogRow, type SessionLogData } from "@/lib/types";
 import { setsByExercise } from "@/lib/log-view";
 
@@ -298,9 +298,19 @@ function logKind(row: LogRow, countsAs?: WeekShape["countsAs"]) {
   return null;
 }
 
+/** Does a planned session take a workout of this kind? Dance (a ride's or a
+ *  swim's place) fits a ride or a swim, and a ride or swim fits a dance slot. */
+function fitsKind(s: PlanSession, kind: string, countsAs?: WeekShape["countsAs"]): boolean {
+  const k = kindOf(s, countsAs);
+  if (k === kind) return true;
+  const aerobic = ["ride", "swim", "rideOrSwim"];
+  return (kind === "rideOrSwim" && aerobic.includes(k)) || (k === "rideOrSwim" && aerobic.includes(kind));
+}
+
 /** Link a saved log to the planned session it did: by the id the logger sent,
- *  or the planned session of the same kind that day. Strength is "partial"
- *  when a core lift went without a set. Returns the session, or null. */
+ *  else the same kind that day, else the same kind elsewhere in that week
+ *  (strength: the same workout), planned or already marked missed. Strength is
+ *  "partial" when a core lift went without a set. Returns the session, or null. */
 export async function linkLog(row: LogRow, countsAs?: WeekShape["countsAs"]): Promise<PlanSession | null> {
   const db = supabase();
   const block = await activeBlock();
@@ -314,12 +324,19 @@ export async function linkLog(row: LogRow, countsAs?: WeekShape["countsAs"]): Pr
   if (!target) {
     const kind = logKind(row, countsAs);
     if (!kind) return null;
-    const r = await db.from("hrl_plan_sessions").select("*").eq("block_id", block.id).eq("date", row.logged_at.slice(0, 10)).eq("status", "planned").order("slot");
+    const date = row.logged_at.slice(0, 10);
+    const monday = mondayOfISO(date);
+    const r = await db.from("hrl_plan_sessions").select("*").eq("block_id", block.id).gte("date", monday).lte("date", addDaysISO(monday, 6)).in("status", ["planned", "missed"]);
     if (r.error) throw new Error(r.error.message);
-    const same = (r.data ?? []).map(sessionOf).filter((s) => kindOf(s, countsAs) === kind || (kind === "ride" && kindOf(s, countsAs) === "rideOrSwim"));
-    target = same[0] ?? null;
+    const linked = await db.from("hrl_plan_sessions").select("id").eq("log_id", row.id).limit(1);
+    if (linked.data?.length) return null;
+    target = matchSession(
+      (r.data ?? []).map(sessionOf),
+      { date, kind, workoutKey: isSessionLog(row) ? (row.session_key ?? null) : null },
+      (s) => fitsKind(s, kind, countsAs),
+    );
   }
-  if (!target || target.status !== "planned") return target;
+  if (!target || (target.status !== "planned" && target.status !== "missed")) return target;
   let status: PlanSessionStatus = "done";
   if (target.discipline === "strength" && isSessionLog(row)) {
     // Her log is what she did: a core lift with no sets wasn't done.
@@ -330,6 +347,139 @@ export async function linkLog(row: LogRow, countsAs?: WeekShape["countsAs"]): Pr
   const up = await db.from("hrl_plan_sessions").update({ status, log_id: row.id }).eq("id", target.id);
   if (up.error) throw new Error(up.error.message);
   return { ...target, status, logId: row.id };
+}
+
+/**
+ * Bring the plan up to date with her record, no model (2026-11-23): logs and
+ * Watch workouts that match a planned session (same kind, same week; strength
+ * the same workout) mark it done, a late log turning "missed" into done; then
+ * the strength order follows the last workout she did. Writes a rewrite row
+ * with a reason when the order changes. Safe to run any number of times.
+ */
+export async function reconcilePlan(today: string, countsAs?: WeekShape["countsAs"]): Promise<{ linked: number; reordered: number }> {
+  const db = supabase();
+  const block = await activeBlock();
+  if (!block) return { linked: 0, reordered: 0 };
+  const from = addDaysISO(mondayOfISO(today), -7);
+  const [sRes, lRes, wRes, lastRes] = await Promise.all([
+    db.from("hrl_plan_sessions").select("*").eq("block_id", block.id).gte("date", from).neq("status", "replaced"),
+    db.from("hrl_logs").select("id, logged_at, kind, session_key, data, created_at").gte("logged_at", from).lte("logged_at", today).order("logged_at"),
+    db.from("hrl_workouts").select("uuid, local_date, type, log_id, status").gte("local_date", from).lte("local_date", today),
+    db.from("hrl_logs").select("logged_at, session_key").eq("kind", "session").in("session_key", ["A", "B"]).lte("logged_at", today).order("logged_at", { ascending: false }).order("created_at", { ascending: false }).limit(1),
+  ]);
+  for (const r of [sRes, lRes, wRes, lastRes]) if (r.error) throw new Error(r.error.message);
+  let sessions = (sRes.data ?? []).map(sessionOf);
+  // Nothing done before the plan began counts toward it.
+  const planStart = sessions.reduce((m, s) => (!m || s.date < m ? s.date : m), "");
+  const taken = new Set(sessions.filter((s) => s.logId).map((s) => s.id));
+  const linkedLogs = new Set(sessions.map((s) => s.logId).filter(Boolean));
+  let linked = 0;
+
+  for (const row of (lRes.data ?? []) as LogRow[]) {
+    if (linkedLogs.has(row.id)) continue;
+    const kind = logKind(row, countsAs);
+    if (!kind) continue;
+    const date = row.logged_at.slice(0, 10);
+    if (!planStart || date < planStart) continue;
+    const target = matchSession(sessions, { date, kind, workoutKey: isSessionLog(row) ? (row.session_key ?? null) : null }, (s) => fitsKind(s, kind, countsAs), taken);
+    if (!target || target.date > today) continue;
+    let status: PlanSessionStatus = "done";
+    if (target.discipline === "strength" && isSessionLog(row)) {
+      const done = setsByExercise((row.data as SessionLogData).sets);
+      if ((target.lifts ?? []).some((l) => l.core && l.exerciseId && !done.get(l.exerciseId)?.length)) status = "partial";
+    }
+    const up = await db.from("hrl_plan_sessions").update({ status, log_id: row.id }).eq("id", target.id);
+    if (up.error) throw new Error(up.error.message);
+    taken.add(target.id);
+    linked += 1;
+  }
+  // Watch workouts with no log behind them: the Watch says it happened.
+  for (const w of wRes.data ?? []) {
+    if (w.log_id || w.status === "dismissed") continue;
+    const kind = WATCH_KIND[String(w.type)];
+    if (!kind || !planStart || String(w.local_date) < planStart) continue;
+    const target = matchSession(sessions, { date: String(w.local_date), kind, workoutKey: null, anyDay: kind !== "strength" }, (s) => fitsKind(s, kind, countsAs), taken);
+    if (!target || target.date > today) continue;
+    const up = await db.from("hrl_plan_sessions").update({ status: "done" }).eq("id", target.id);
+    if (up.error) throw new Error(up.error.message);
+    taken.add(target.id);
+    linked += 1;
+  }
+
+  // Strength order follows the last workout she did.
+  const fresh = await db.from("hrl_plan_sessions").select("*").eq("block_id", block.id).gte("date", from).neq("status", "replaced");
+  if (fresh.error) throw new Error(fresh.error.message);
+  sessions = (fresh.data ?? []).map(sessionOf);
+  const lastRow = lastRes.data?.[0];
+  const last = lastRow ? { key: String(lastRow.session_key), date: String(lastRow.logged_at).slice(0, 10) } : null;
+  // A reorder she put back stays put back.
+  const undone = await db.from("hrl_plan_rewrites").select("changes").eq("block_id", block.id).eq("trigger_ref", "rotation order");
+  const kept = new Set<string>();
+  for (const r of undone.data ?? []) for (const c of (r.changes as PlanChange[]) ?? []) if (c.undone && c.before) kept.add(c.before);
+  const swaps = resequence(sessions, last, today, ["A", "B"], kept);
+  if (!swaps.length) return { linked, reordered: 0 };
+  const to = sessions.reduce((m, s) => (s.date > m ? s.date : m), today);
+  const id = await beginRewrite({ trigger: "logged", ref: "rotation order", from: today, to });
+  if (!id) return { linked, reordered: 0 };
+  const swapped = new Map(swaps.map((x) => [x.before.id, x.after]));
+  const days = sessions
+    .filter((s) => s.status === "planned" && s.date >= today)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.slot - b.slot)
+    .map((s) => {
+      const after = swapped.get(s.id);
+      if (after) return after;
+      const { id: _i, slot: _s, status: _st, logId: _l, rewriteId: _r, replacedBy: _b, ...day } = s;
+      return day;
+    });
+  await applyRewrite(id, { days, changes: [], note: swaps[0].after.changeWhy ?? "" }, { seconds: 0, model: "none (rotation order)" });
+  return { linked, reordered: swaps.length };
+}
+
+/**
+ * Next week without the model: this week's shape copied forward a week, with
+ * each main lift at the block's target for that week. Used when the coach
+ * can't write it (budget or API). Its reasons say it's a copy, not coaching.
+ */
+export async function copyWeekForward(today: string): Promise<{ written: number }> {
+  const db = supabase();
+  const block = await activeBlock();
+  if (!block) return { written: 0 };
+  const thisMonday = mondayOfISO(today);
+  const nextMonday = addDaysISO(thisMonday, 7);
+  const lastDay = addDaysISO(block.startsOn, block.weeks * 7 - 1);
+  if (nextMonday > lastDay) return { written: 0 };
+  const [cur, next] = await Promise.all([
+    db.from("hrl_plan_sessions").select("*").eq("block_id", block.id).gte("date", thisMonday).lte("date", addDaysISO(thisMonday, 6)).neq("status", "replaced").order("date").order("slot"),
+    db.from("hrl_plan_sessions").select("id").eq("block_id", block.id).gte("date", nextMonday).lte("date", addDaysISO(nextMonday, 6)).neq("status", "replaced").limit(1),
+  ]);
+  if (cur.error) throw new Error(cur.error.message);
+  if (next.data?.length || !cur.data?.length) return { written: 0 };
+  const week = Math.floor(daysBetween(block.startsOn, nextMonday) / 7);
+  const days: PlannedDay[] = (cur.data ?? []).map(sessionOf).map((s) => ({
+    date: addDaysISO(s.date, 7),
+    discipline: s.discipline,
+    title: s.title,
+    key: s.key,
+    minutes: s.minutes,
+    purpose: s.discipline === "rest" ? "Your rest day, same place as last week." : "Same place in the week as last week.",
+    ...(s.activity ? { activity: s.activity } : {}),
+    ...(s.detail ? { detail: s.detail } : {}),
+    ...(s.care ? { care: s.care } : {}),
+    ...(s.lifts
+      ? {
+          lifts: s.lifts.map((l) => {
+            const inBlock = block.lifts.find((b) => (b.exerciseId && b.exerciseId === l.exerciseId) || b.name === l.name);
+            const target = inBlock?.byWeek[week];
+            const { why: _w, ...rest } = l;
+            return target ? { ...rest, target, why: `Week ${week + 1} of the block: ${target}.` } : rest;
+          }),
+        }
+      : {}),
+  }));
+  const id = await beginRewrite({ trigger: "weekly", ref: "copied forward", from: nextMonday, to: addDaysISO(nextMonday, 6) });
+  if (!id) return { written: 0 };
+  await applyRewrite(id, { days, changes: [], note: "Next week copied from this one with the block's targets; the coach couldn't write it." }, { seconds: 0, model: "none (copied forward)" });
+  return { written: days.length };
 }
 
 const WATCH_KIND: Record<string, string> = { running: "run", cycling: "ride", swimming: "swim", strength: "strength" };

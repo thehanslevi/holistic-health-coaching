@@ -59,9 +59,10 @@ export default function TrainView() {
         if (!ps) return;
         if (ps.discipline === "strength") {
           const key = sessionKeyFor(ps.title, planConfig.sequence, planConfig.fullSession);
-          setScreen({ name: "session", key, date: ps.date, mode: "full", fromPlan: { id: ps.id, workout: plannedWorkout(ps, sessions) } });
-        } else if (ps.discipline === "run") setScreen({ name: "run", date: ps.date });
-        else setScreen({ name: "xtrain", date: ps.date });
+          // Logged on the day she does it, whatever day the plan had it.
+          setScreen({ name: "session", key, mode: "full", fromPlan: { id: ps.id, workout: plannedWorkout(ps, sessions) } });
+        } else if (ps.discipline === "run") setScreen({ name: "run" });
+        else setScreen({ name: "xtrain" });
       } else if (intent.type === "run") setScreen({ name: "run", date: intent.date });
       else setScreen({ name: "xtrain", date: intent.date });
     }

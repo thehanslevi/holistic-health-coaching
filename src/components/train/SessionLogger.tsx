@@ -663,11 +663,17 @@ export default function SessionLogger({
   }, []);
   const adjust = sessionAdjustment(readiness);
 
+  // A workout resumed on a later day than it was begun: ask which day it
+  // belongs to. (Nov 20: a B begun Wednesday and finished Friday was saved as
+  // Wednesday's, and the plan never saw it.)
+  const [startedOn, setStartedOn] = useState<string | null>(null);
+
   // Restore an in-progress draft for this session (survives an app reload).
   useEffect(() => {
     const d = draft;
     if (d) {
       setLog(d.log);
+      if (d.log.date && d.log.date < todayISO()) setStartedOn(d.log.date);
       setDoneSets(d.doneSets ?? {});
       setTouched(d.touched ?? {});
       setHints(d.hints ?? {});
@@ -1000,6 +1006,27 @@ export default function SessionLogger({
     }
   };
 
+  const dayName = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+  const dayQuestion = startedOn ? (
+    <div className="mt-4 border border-hold p-3">
+      <div className="text-[13px] text-ink leading-snug">You started this on {dayName(startedOn)}. Which day is it for?</div>
+      <div className="flex gap-2 mt-2.5">
+        <Button
+          size="sm"
+          onClick={() => {
+            setField("date", todayISO());
+            setStartedOn(null);
+          }}
+        >
+          Today
+        </Button>
+        <Button size="sm" variant="secondary" onClick={() => setStartedOn(null)}>
+          {new Date(`${startedOn}T12:00:00`).toLocaleDateString("en-US", { weekday: "long" })}
+        </Button>
+      </div>
+    </div>
+  ) : null;
+
   // ── INTRO ──
   if (stage.name === "intro") {
     return (
@@ -1318,6 +1345,7 @@ export default function SessionLogger({
 
     return (
       <div className="px-5 pb-8 fade-up" key={ex.id}>
+        {dayQuestion}
         {/* Progress header */}
         <div className="pt-6 flex justify-between items-center">
           <button onClick={onClose} className="label hover:text-muted cursor-pointer">
@@ -1909,6 +1937,7 @@ export default function SessionLogger({
   if (stage.name === "finish") {
     return (
       <div className="px-5 pb-8 fade-up">
+        {dayQuestion}
         <div className="pt-6">
           <button
             onClick={() => goTo(exercises.length - 1)}

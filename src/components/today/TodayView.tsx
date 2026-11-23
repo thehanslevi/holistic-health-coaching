@@ -23,6 +23,7 @@ import CalendarOverlay from "@/components/today/CalendarOverlay";
 import PushOptIn from "@/components/today/PushOptIn";
 import ResumeSessionCard from "@/components/today/ResumeSessionCard";
 import WeekBalance from "@/components/train/WeekBalance";
+import PlanWeekStrip from "@/components/plan/PlanWeekStrip";
 
 
 const READINESS_META: Record<
@@ -339,14 +340,20 @@ export default function TodayView() {
           </span>
           <span className="text-accent text-[13px] leading-none">▦</span>
         </button>
-        {phaseFocus && (
-          <button
-            onClick={() => setTab("train")}
-            className="label !text-faint hover:!text-muted cursor-pointer"
-            aria-label="Program and phases"
-          >
-            PHASE {activePhase?.phase_number} · {phaseFocus}
+        {plan.block ? (
+          <button onClick={() => setTab("train")} className="label !text-faint hover:!text-muted cursor-pointer" aria-label="The plan">
+            {plan.block.name}
           </button>
+        ) : (
+          phaseFocus && (
+            <button
+              onClick={() => setTab("train")}
+              className="label !text-faint hover:!text-muted cursor-pointer"
+              aria-label="Program and phases"
+            >
+              PHASE {activePhase?.phase_number} · {phaseFocus}
+            </button>
+          )
         )}
       </div>
 
@@ -467,10 +474,9 @@ export default function TodayView() {
           the rotation: start it, do the short version, or move it. */}
       {plan.block && plan.sessions.length ? <PlanToday /> : <NextWorkout />}
 
-      {/* Weekly training mix — the shape she trains in */}
-      <div className="mt-4">
-        <WeekBalance />
-      </div>
+      {/* The week: the plan's, when there is one (planned against done,
+          aerobic included); the old rotation card otherwise. */}
+      <div className="mt-4">{plan.block ? <PlanWeekStrip /> : <WeekBalance />}</div>
 
       {/* Resume an unfinished session (survives an app reload) */}
       <ResumeSessionCard />

@@ -182,3 +182,57 @@ test("a planned session logs under its rotation workout, and effort reads out of
   assert.equal(effortOf({ title: "Long ride", detail: "95 min, 3–4/10, conversational." }), "3–4/10");
   assert.equal(effortOf({ title: "Rest", detail: undefined }), null);
 });
+
+// ─── Adjusting without the model (2026-11-23) ───────────────────────────────
+import { matchSession, resequence, workoutKeyOf } from "./plan-view.ts";
+
+const lifted = (date: string, title: string, status: PlanSession["status"] = "planned") =>
+  ps({ date, discipline: "strength", title, status, minutes: 55, lifts: [{ exerciseId: title.endsWith("A") ? "u1_bench" : "u1_pullup", name: title.endsWith("A") ? "Bench" : "Pull-up", sets: 2, reps: "8", target: "65 lb", core: true }] });
+
+test("her week of Nov 23: B done Friday, so Monday is A, Wednesday B, Saturday A", () => {
+  const sessions = [
+    lifted("2026-11-21", "Full Body A", "missed"),
+    lifted("2026-11-23", "Full Body B"),
+    lifted("2026-11-25", "Full Body A"),
+    lifted("2026-11-28", "Full Body B"),
+  ];
+  const swaps = resequence(sessions, { key: "B", date: "2026-11-20" }, "2026-11-23");
+  assert.deepEqual(swaps.map((s) => [s.before.date, s.after.title]), [
+    ["2026-11-23", "Full Body A"],
+    ["2026-11-25", "Full Body B"],
+    ["2026-11-28", "Full Body A"],
+  ]);
+  assert.equal(swaps[0].after.changeWhy, "You did B on Friday, so A comes next.");
+  assert.equal(swaps[0].after.lifts?.[0].name, "Bench", "A's lifts come with it");
+});
+
+test("an order that already alternates is left alone", () => {
+  const sessions = [lifted("2026-11-23", "Full Body A"), lifted("2026-11-25", "Full Body B")];
+  assert.equal(resequence(sessions, { key: "B", date: "2026-11-20" }, "2026-11-23").length, 0);
+  assert.equal(resequence(sessions, null, "2026-11-23").length, 0);
+});
+
+test("a session done on another day of the week counts; strength must be the same workout", () => {
+  const ride = ps({ date: "2026-11-24", discipline: "activity", activity: "Zone 2 bike", title: "Zone 2 bike" });
+  const a = lifted("2026-11-25", "Full Body A");
+  const all = [ride, a];
+  const isRide = (s: PlanSession) => s.discipline === "activity";
+  const isLift = (s: PlanSession) => s.discipline === "strength";
+  assert.equal(matchSession(all, { date: "2026-11-23", kind: "ride" }, isRide)?.id, ride.id, "Tuesday's ride done Monday");
+  assert.equal(matchSession(all, { date: "2026-11-23", kind: "strength", workoutKey: "B" }, isLift), null, "B done Monday isn't Wednesday's A");
+  assert.equal(matchSession(all, { date: "2026-11-23", kind: "strength", workoutKey: "A" }, isLift)?.id, a.id);
+  assert.equal(matchSession(all, { date: "2026-11-30", kind: "ride" }, isRide), null, "not next week");
+  assert.equal(workoutKeyOf("Full Body B"), "B");
+  assert.equal(workoutKeyOf("Easy run"), null);
+});
+
+test("a reorder she put back stays put back, and the rest follows from it", () => {
+  const mon = lifted("2026-11-23", "Full Body B");
+  const sessions = [mon, lifted("2026-11-25", "Full Body B"), lifted("2026-11-28", "Full Body A")];
+  // She put Monday's B back: Monday stays B, so Wednesday becomes A, Saturday B.
+  const swaps = resequence(sessions, { key: "B", date: "2026-11-20" }, "2026-11-23", ["A", "B"], new Set([mon.id]));
+  assert.deepEqual(swaps.map((s) => [s.before.date, s.after.title]), [
+    ["2026-11-25", "Full Body A"],
+    ["2026-11-28", "Full Body B"],
+  ]);
+});
