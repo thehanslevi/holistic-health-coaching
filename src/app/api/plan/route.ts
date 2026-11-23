@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkAuth, errorResponse } from "@/lib/auth";
 import { todayISO } from "@/lib/day";
 import { readPlan, reconcilePlan } from "@/lib/plan-store";
+import { workoutMaker } from "@/lib/workouts-store";
+import { WORKOUT_KEYS } from "@/lib/workouts";
 import { getActivePlanConfig } from "@/lib/program-server";
 import { addDaysISO, mondayOfISO } from "@/lib/week-plan";
 
@@ -25,7 +27,21 @@ export async function GET(req: NextRequest) {
     } catch (e) {
       console.error("[plan] reconcile failed; showing the plan as stored", e);
     }
-    return NextResponse.json(await readPlan(from, to));
+    const plan = await readPlan(from, to);
+    // Any of the four workouts, as they'd be today, for "Or do something else".
+    if (plan.block) {
+      try {
+        const today = todayISO();
+        const make = await workoutMaker(plan.block, plan.sessions, today);
+        plan.workouts = WORKOUT_KEYS.map((key) => {
+          const w = make(key, today);
+          return { key, title: w.title, minutes: w.minutes, lifts: w.lifts ?? [] };
+        });
+      } catch (e) {
+        console.error("[plan] couldn't build the four workouts", e);
+      }
+    }
+    return NextResponse.json(plan);
   } catch (e) {
     return errorResponse(e);
   }

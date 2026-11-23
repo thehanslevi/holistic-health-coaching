@@ -7,7 +7,7 @@
 // and the tests can run it.
 
 import type { Exercise, Session, SessionKey } from "@/lib/program";
-import { addDaysISO, daysBetween, mondayOfISO, substanceOf, type BlockDraft, type PlannedDay } from "@/lib/week-plan";
+import { addDaysISO, daysBetween, mondayOfISO, substanceOf, type BlockDraft, type PlannedDay, type PlannedLift } from "@/lib/week-plan";
 
 export type PlanSessionStatus = "planned" | "done" | "partial" | "missed" | "replaced";
 
@@ -58,6 +58,9 @@ export type PlanState = {
   sessions: PlanSession[];
   replaced: PlanSession[];
   rewrites: PlanRewrite[];
+  /** The four rotating workouts as they'd be today, so she can do any of
+   *  them whatever the plan has on the day (2026-11-23). */
+  workouts?: { key: string; title: string; minutes: number | null; lifts: PlannedLift[] }[];
 };
 
 export const EMPTY_PLAN: PlanState = { block: null, sessions: [], replaced: [], rewrites: [] };
@@ -209,10 +212,11 @@ const WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday
 const weekdayOf = (iso: string) => WEEKDAY[new Date(`${iso}T12:00:00Z`).getUTCDay()];
 
 /**
- * The next strength session is the other workout from the last one she did
- * (A after B, B after A). Planned strength sessions from `from` on that break
- * the alternation take the right workout's content, copied from the plan's
- * own session of that workout. Returns only the sessions that change.
+ * The next strength session is the workout after the last one she did, in
+ * `keys` order (A → B → C → D → A). Planned strength sessions from `from` on
+ * that break the order take the right workout's content: from `make` when
+ * given (the four rotating workouts), else copied from the plan's own session
+ * of that workout. Returns only the sessions that change.
  */
 export function resequence(
   sessions: PlanSession[],
@@ -221,15 +225,19 @@ export function resequence(
   keys: string[] = ["A", "B"],
   /** Sessions she put back after a reorder: they stay as they are. */
   kept: Set<string> = new Set(),
+  /** Builds workout `key` for the session on `date`. */
+  make?: (key: string, date: string) => Pick<PlannedDay, "title" | "minutes" | "lifts" | "care"> | null,
 ): { before: PlanSession; after: PlannedDay }[] {
-  if (!last || !keys.includes(last.key) || keys.length !== 2) return [];
-  const other = (k: string) => (k === keys[0] ? keys[1] : keys[0]);
+  if (!last || !keys.includes(last.key) || keys.length < 2) return [];
+  const other = (k: string) => keys[(keys.indexOf(k) + 1) % keys.length];
   const live = sessions.filter((s) => s.status !== "replaced");
   const upcoming = live
     .filter((s) => s.discipline === "strength" && s.status === "planned" && s.date >= from && keys.includes(workoutKeyOf(s.title) ?? ""))
     .sort(bySlot);
   // Content for each workout: the nearest planned session of it, else any.
-  const template = (key: string, date: string): PlanSession | undefined => {
+  const template = (key: string, date: string): Pick<PlannedDay, "title" | "minutes" | "lifts" | "care"> | undefined => {
+    const made = make?.(key, date);
+    if (made) return made;
     const pool = live.filter((s) => s.discipline === "strength" && workoutKeyOf(s.title) === key);
     const byDistance = (a: PlanSession, b: PlanSession) => Math.abs(daysBetween(date, a.date)) - Math.abs(daysBetween(date, b.date));
     return pool.filter((s) => s.status === "planned").sort(byDistance)[0] ?? pool.sort(byDistance)[0];
@@ -253,10 +261,10 @@ export function resequence(
             discipline: "strength",
             title: t.title,
             key: s.key,
-            minutes: t.minutes,
+            minutes: t.minutes ?? s.minutes,
             purpose: why,
             ...(t.lifts ? { lifts: t.lifts } : {}),
-            ...(t.care ? { care: t.care } : {}),
+            ...((t.care ?? s.care) ? { care: t.care ?? s.care } : {}),
             changeWhy: why,
           },
         });

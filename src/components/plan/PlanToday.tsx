@@ -65,11 +65,13 @@ const STATUS: Partial<Record<PlanSession["status"], { text: string; cls: string 
  *  Whatever she logs is matched to the plan afterwards. */
 function SomethingElse() {
   const { plan, planConfig, sessions, goTrain } = useApp();
+  const workouts = plan.workouts ?? [];
   const today = todayISO();
   const monday = mondayOfISO(today);
   const sunday = addDaysISO(monday, 6);
   const others = plan.sessions
-    .filter((s) => s.status === "planned" && s.discipline !== "rest" && s.date !== today && s.date >= monday && s.date <= sunday)
+    // With the four workouts below, this week's strength days needn't repeat them.
+    .filter((s) => s.status === "planned" && s.discipline !== "rest" && !(workouts.length && s.discipline === "strength") && s.date !== today && s.date >= monday && s.date <= sunday)
     .sort((a, b) => a.date.localeCompare(b.date) || a.slot - b.slot);
   const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" });
   const chip = "display text-[12px] tracking-[0.06em] border border-line-strong text-ink px-2.5 py-1.5 cursor-pointer hover:border-accent hover:text-accent transition-colors";
@@ -82,11 +84,17 @@ function SomethingElse() {
             {s.discipline === "strength" ? s.title : s.discipline === "run" ? `Run ${s.minutes ?? ""}`.trim() : (s.activity ?? s.title)} · {day(s.date)}
           </button>
         ))}
-        {planConfig.sequence.map((k) => (
-          <button key={k} className={chip} onClick={() => goTrain({ type: "session", sessionKey: k })}>
-            {sessions[k]?.label ?? `Gym ${k}`}
-          </button>
-        ))}
+        {workouts.length
+          ? workouts.map((w) => (
+              <button key={w.key} className={chip} onClick={() => goTrain({ type: "workout", key: w.key })}>
+                {w.title}
+              </button>
+            ))
+          : planConfig.sequence.map((k) => (
+              <button key={k} className={chip} onClick={() => goTrain({ type: "session", sessionKey: k })}>
+                {sessions[k]?.label ?? `Gym ${k}`}
+              </button>
+            ))}
         <button className={chip} onClick={() => goTrain({ type: "run" })}>
           A run
         </button>

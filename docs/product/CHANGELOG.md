@@ -3,6 +3,42 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-11-23 · v7.4 — Four strength workouts that rotate, no model (BUILT, not deployed)
+
+Hannah, Nov 23: "I still want to have more than two options of strength
+circuits to pull from. How the hell is this app better than paying a trainer
+if it can't come up with anything new or adaptive?" Which lifts to keep: "I
+don't care and that's not something I feel qualified to decide." Claude decided.
+
+**The decision (Claude's):** four full-body workouts, A to D in turn. Every one
+has the warm-up, the left-knee band work and the bilateral leg press (the knee
+rebuild and its stairs gate run through it). Every other job (hinge, push, row,
+pull, calf and arch, trunk) is filled by a different lift from her own library
+in each workout. Picks shift every two weeks of the block; a lift that stalls
+(same top set three sessions running, the last in the past six weeks) hands its
+place to the next lift in its job and says so. Nothing on hold in her sheet
+goes in (stair stepper, step-downs, single-leg pressing, overhead pressing).
+Leg extensions, lunges and split squats stay out of the pools for the knee.
+Loads: the block's target for the week, else the plan's last target, else her
+last load (a step lighter after six weeks away); never-logged lifts start easy.
+
+**Changed:**
+1. `src/lib/workouts.ts` builds the workouts (pure, tested);
+   `src/lib/workouts-store.ts` feeds it her library and record.
+2. The plan's order runs A → B → C → D from the last workout she did, read from
+   the workout's name (the log's key says A for C and D). Sunday's copy-forward
+   builds next week's strength days fresh in the same order.
+3. "Or do something else" on Today offers all four workouts as they'd be today;
+   picking one opens the logger on its lifts and the save is matched to the
+   plan afterwards. The logger's badge shows the workout's letter.
+4. Her plan this week (her ask): Mon A → C, Wed B → D, Sat A rebuilt as the new
+   A, as one change with "put it back" (`scripts/apply-workouts.ts --write`).
+
+**Checked:** 241 tests; Today, the week strip, the chips and the logger in the
+browser at phone width; no extra plan changes from loading the app. No model
+calls. Note: the coach's own rewrites still write A and B; the order step turns
+them into the rotation.
+
 ## 2026-11-23 · v7.3 — The plan follows what she does, with or without the model (BUILT, not deployed)
 
 Hannah, Monday Nov 23: Today said Full Body B the day after she did B; the

@@ -7,7 +7,9 @@
 
 import { supabase } from "@/lib/supabase";
 import { addDaysISO, daysBetween, kindOf, mondayOfISO, type BlockDraft, type PlannedDay, type WeekDraft, type WeekShape } from "@/lib/week-plan";
-import { matchSession, planRewrite, resequence, type PlanBlock, type PlanChange, type PlanRewrite, type PlanSession, type PlanSessionStatus, type PlanState, type RewriteTrigger } from "@/lib/plan-view";
+import { WORKOUT_KEYS, nextWorkout } from "@/lib/workouts";
+import { workoutMaker } from "@/lib/workouts-store";
+import { matchSession, planRewrite, resequence, workoutKeyOf, type PlanBlock, type PlanChange, type PlanRewrite, type PlanSession, type PlanSessionStatus, type PlanState, type RewriteTrigger } from "@/lib/plan-view";
 import { isRunLog, isSessionLog, isXtrainLog, type LogRow, type SessionLogData } from "@/lib/types";
 import { setsByExercise } from "@/lib/log-view";
 
@@ -365,7 +367,7 @@ export async function reconcilePlan(today: string, countsAs?: WeekShape["countsA
     db.from("hrl_plan_sessions").select("*").eq("block_id", block.id).gte("date", from).neq("status", "replaced"),
     db.from("hrl_logs").select("id, logged_at, kind, session_key, data, created_at").gte("logged_at", from).lte("logged_at", today).order("logged_at"),
     db.from("hrl_workouts").select("uuid, local_date, type, log_id, status").gte("local_date", from).lte("local_date", today),
-    db.from("hrl_logs").select("logged_at, session_key").eq("kind", "session").in("session_key", ["A", "B"]).lte("logged_at", today).order("logged_at", { ascending: false }).order("created_at", { ascending: false }).limit(1),
+    db.from("hrl_logs").select("logged_at, session_key, label:data->>sessionLabel").eq("kind", "session").lte("logged_at", today).order("logged_at", { ascending: false }).order("created_at", { ascending: false }).limit(20),
   ]);
   for (const r of [sRes, lRes, wRes, lastRes]) if (r.error) throw new Error(r.error.message);
   let sessions = (sRes.data ?? []).map(sessionOf);
@@ -381,7 +383,8 @@ export async function reconcilePlan(today: string, countsAs?: WeekShape["countsA
     if (!kind) continue;
     const date = row.logged_at.slice(0, 10);
     if (!planStart || date < planStart) continue;
-    const target = matchSession(sessions, { date, kind, workoutKey: isSessionLog(row) ? (row.session_key ?? null) : null }, (s) => fitsKind(s, kind, countsAs), taken);
+    const workoutKey = isSessionLog(row) ? (workoutKeyOf((row.data as SessionLogData).sessionLabel) ?? row.session_key ?? null) : null;
+    const target = matchSession(sessions, { date, kind, workoutKey }, (s) => fitsKind(s, kind, countsAs), taken);
     if (!target || target.date > today) continue;
     let status: PlanSessionStatus = "done";
     if (target.discipline === "strength" && isSessionLog(row)) {
@@ -410,13 +413,19 @@ export async function reconcilePlan(today: string, countsAs?: WeekShape["countsA
   const fresh = await db.from("hrl_plan_sessions").select("*").eq("block_id", block.id).gte("date", from).neq("status", "replaced");
   if (fresh.error) throw new Error(fresh.error.message);
   sessions = (fresh.data ?? []).map(sessionOf);
-  const lastRow = lastRes.data?.[0];
-  const last = lastRow ? { key: String(lastRow.session_key), date: String(lastRow.logged_at).slice(0, 10) } : null;
+  // The last workout she did, by the workout's name ("Full Body C" → C): the
+  // log's session key says A for C and D, which the old rotation didn't have.
+  const keys: string[] = [...WORKOUT_KEYS];
+  const last =
+    (lastRes.data ?? [])
+      .map((r) => ({ key: workoutKeyOf(String((r as { label?: string }).label ?? "")) ?? String(r.session_key ?? ""), date: String(r.logged_at).slice(0, 10) }))
+      .find((r) => keys.includes(r.key)) ?? null;
   // A reorder she put back stays put back.
   const undone = await db.from("hrl_plan_rewrites").select("changes").eq("block_id", block.id).eq("trigger_ref", "rotation order");
   const kept = new Set<string>();
   for (const r of undone.data ?? []) for (const c of (r.changes as PlanChange[]) ?? []) if (c.undone && c.before) kept.add(c.before);
-  const swaps = resequence(sessions, last, today, ["A", "B"], kept);
+  const make = await workoutMaker(block, sessions, today);
+  const swaps = resequence(sessions, last, today, keys, kept, make);
   if (!swaps.length) return { linked, reordered: 0 };
   const to = sessions.reduce((m, s) => (s.date > m ? s.date : m), today);
   const id = await beginRewrite({ trigger: "logged", ref: "rotation order", from: today, to });
@@ -455,7 +464,9 @@ export async function copyWeekForward(today: string): Promise<{ written: number 
   if (cur.error) throw new Error(cur.error.message);
   if (next.data?.length || !cur.data?.length) return { written: 0 };
   const week = Math.floor(daysBetween(block.startsOn, nextMonday) / 7);
-  const days: PlannedDay[] = (cur.data ?? []).map(sessionOf).map((s) => ({
+  const thisWeek = (cur.data ?? []).map(sessionOf);
+  const lifted = block.lifts;
+  const copied = (s: PlanSession): PlannedDay => ({
     date: addDaysISO(s.date, 7),
     discipline: s.discipline,
     title: s.title,
@@ -468,17 +479,31 @@ export async function copyWeekForward(today: string): Promise<{ written: number 
     ...(s.lifts
       ? {
           lifts: s.lifts.map((l) => {
-            const inBlock = block.lifts.find((b) => (b.exerciseId && b.exerciseId === l.exerciseId) || b.name === l.name);
+            const inBlock = lifted.find((b) => (b.exerciseId && b.exerciseId === l.exerciseId) || b.name === l.name);
             const target = inBlock?.byWeek[week];
             const { why: _w, ...rest } = l;
             return target ? { ...rest, target, why: `Week ${week + 1} of the block: ${target}.` } : rest;
           }),
         }
       : {}),
-  }));
+  });
+  // Strength continues the A → B → C → D rotation from this week's last
+  // workout, each built fresh for next week (its lifts shift every two weeks).
+  const make = await workoutMaker(block, thisWeek, today);
+  let key =
+    [...thisWeek]
+      .reverse()
+      .map((s) => (s.discipline === "strength" ? workoutKeyOf(s.title) : null))
+      .find((k) => !!k && (WORKOUT_KEYS as readonly string[]).includes(k)) ?? "D";
+  const days: PlannedDay[] = thisWeek.map((s) => {
+    if (s.discipline !== "strength" || !workoutKeyOf(s.title)) return copied(s);
+    key = nextWorkout(key);
+    const w = make(key, addDaysISO(s.date, 7));
+    return { ...w, key: s.key, minutes: s.minutes ?? w.minutes, purpose: "Same place in the week as last week; the next workout in the rotation.", ...(s.care ? { care: s.care } : {}) };
+  });
   const id = await beginRewrite({ trigger: "weekly", ref: "copied forward", from: nextMonday, to: addDaysISO(nextMonday, 6) });
   if (!id) return { written: 0 };
-  await applyRewrite(id, { days, changes: [], note: "Next week copied from this one with the block's targets; the coach couldn't write it." }, { seconds: 0, model: "none (copied forward)" });
+  await applyRewrite(id, { days, changes: [], note: "Next week copied from this one, with the next workouts in the rotation and the block's targets." }, { seconds: 0, model: "none (copied forward)" });
   return { written: days.length };
 }
 

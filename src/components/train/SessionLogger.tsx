@@ -442,7 +442,7 @@ export default function SessionLogger({
   mode?: SessionMode;
   /** A session from the coached plan: the logger runs its lifts, in the
    *  coach's order, and the log carries its id. */
-  fromPlan?: { id: string; workout: Session };
+  fromPlan?: { id: string | null; workout: Session };
   onClose: () => void;
 }) {
   // Resolved, not the code template — this is the workout she actually does, so
@@ -970,7 +970,7 @@ export default function SessionLogger({
       mode,
       planId: activePhase?.id && activePhase.id !== "seed" ? activePhase.id : null,
       planName: activePhase?.name ?? null,
-      ...(fromPlan ? { planSessionId: fromPlan.id } : {}),
+      ...(fromPlan?.id ? { planSessionId: fromPlan.id } : {}),
       sessionLabel: session.label,
       exercises: records,
     };
@@ -1036,7 +1036,8 @@ export default function SessionLogger({
             ← Exit
           </button>
           <span className="display bg-accent text-accent-ink text-[13px] tracking-[0.06em] px-2.5 py-0.5">
-            {sessionKey}
+            {/* A plan workout's own letter ("Full Body D" → D), not the old rotation key it logs under. */}
+            {fromPlan ? (session.label.trim().split(/\s+/).pop()?.match(/^[A-Z]$/)?.[0] ?? sessionKey) : sessionKey}
           </span>
         </div>
         <h1 className="display-i text-[52px] text-ink mt-5">

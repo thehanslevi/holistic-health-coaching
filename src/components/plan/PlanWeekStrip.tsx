@@ -27,7 +27,7 @@ function tileName(s: Pick<PlanSession, "discipline" | "title" | "activity">, kin
 
 /** What a log was, as a tile, for a log the plan didn't have. */
 function logTile(r: LogRow): string {
-  if (isSessionLog(r)) return r.session_key && /^[A-Z]$/.test(r.session_key) ? r.session_key : "Lift";
+  if (isSessionLog(r)) return workoutKeyOf(r.data.sessionLabel) ?? (r.session_key && /^[A-Z]$/.test(r.session_key) ? r.session_key : "Lift");
   if (isRunLog(r)) return "Run";
   if (isXtrainLog(r)) return String(r.data.modality ?? "Other").split(/\s+/)[0];
   return "Log";

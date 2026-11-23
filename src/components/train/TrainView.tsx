@@ -24,7 +24,7 @@ import { useApp } from "@/components/AppShell";
 
 type Screen =
   | { name: "home" }
-  | { name: "session"; key: SessionKey; date?: string; mode?: SessionMode; fromPlan?: { id: string; workout: Session } }
+  | { name: "session"; key: SessionKey; date?: string; mode?: SessionMode; fromPlan?: { id: string | null; workout: Session } }
   | { name: "run"; date?: string }
   | { name: "xtrain"; date?: string }
   | { name: "program-review" }
@@ -63,10 +63,16 @@ export default function TrainView() {
           setScreen({ name: "session", key, mode: "full", fromPlan: { id: ps.id, workout: plannedWorkout(ps, sessions) } });
         } else if (ps.discipline === "run") setScreen({ name: "run" });
         else setScreen({ name: "xtrain" });
+      } else if (intent.type === "workout") {
+        // Any of the four workouts, picked by her; matched to the plan after.
+        const w = plan.workouts?.find((x) => x.key === intent.key);
+        if (!w) return;
+        const key = sessionKeyFor(w.title, planConfig.sequence, planConfig.fullSession);
+        setScreen({ name: "session", key, mode: "full", fromPlan: { id: null, workout: plannedWorkout({ title: w.title, purpose: "", lifts: w.lifts }, sessions) } });
       } else if (intent.type === "run") setScreen({ name: "run", date: intent.date });
       else setScreen({ name: "xtrain", date: intent.date });
     }
-  }, [tab, trainIntent, consumeTrainIntent, plan.sessions, planConfig.sequence, planConfig.fullSession, sessions]);
+  }, [tab, trainIntent, consumeTrainIntent, plan.sessions, plan.workouts, planConfig.sequence, planConfig.fullSession, sessions]);
 
   if (screen.name === "session")
     return (

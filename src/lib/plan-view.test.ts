@@ -236,3 +236,15 @@ test("a reorder she put back stays put back, and the rest follows from it", () =
     ["2026-11-28", "Full Body B"],
   ]);
 });
+
+test("four workouts: B done Friday, so Monday is C, Wednesday D, Saturday A, built fresh", () => {
+  const sessions = [lifted("2026-11-23", "Full Body A"), lifted("2026-11-25", "Full Body B"), lifted("2026-11-28", "Full Body A")];
+  const make = (key: string) => ({ title: `Full Body ${key}`, minutes: 55, lifts: [{ exerciseId: `x_${key}`, name: `Lift ${key}`, sets: 2, reps: "8", target: "Light", core: true }] });
+  const swaps = resequence(sessions, { key: "B", date: "2026-11-20" }, "2026-11-23", ["A", "B", "C", "D"], new Set(), make);
+  assert.deepEqual(swaps.map((s) => [s.before.date, s.after.title, s.after.lifts?.[0].name]), [
+    ["2026-11-23", "Full Body C", "Lift C"],
+    ["2026-11-25", "Full Body D", "Lift D"],
+  ]);
+  assert.equal(swaps[0].after.changeWhy, "You did B on Friday, so C comes next.");
+  // D wraps round to A: Saturday's A is already right and is left alone.
+});

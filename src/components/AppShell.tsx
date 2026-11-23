@@ -76,6 +76,8 @@ export type TrainIntent =
   | { type: "session"; sessionKey: string; date?: string; mode?: SessionMode }
   /** Start a session from the coached plan: the logger opens on its lifts. */
   | { type: "planned"; sessionId: string }
+  /** One of the four rotating workouts, whatever the plan has today. */
+  | { type: "workout"; key: string }
   | { type: "run"; date?: string }
   | { type: "xtrain"; date?: string };
 
