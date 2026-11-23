@@ -3,7 +3,7 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
-## 2026-11-23 · v7.4 — Four strength workouts that rotate, no model (BUILT, not deployed)
+## 2026-11-23 · v7.4 — Four strength workouts that rotate, no model (LIVE 11-23)
 
 Hannah, Nov 23: "I still want to have more than two options of strength
 circuits to pull from. How the hell is this app better than paying a trainer
@@ -39,7 +39,7 @@ browser at phone width; no extra plan changes from loading the app. No model
 calls. Note: the coach's own rewrites still write A and B; the order step turns
 them into the rotation.
 
-## 2026-11-23 · v7.3 — The plan follows what she does, with or without the model (BUILT, not deployed)
+## 2026-11-23 · v7.3 — The plan follows what she does, with or without the model (LIVE 11-23, with v7.4)
 
 Hannah, Monday Nov 23: Today said Full Body B the day after she did B; the
 week card said she had no aerobic work; "why does this app seem to become
