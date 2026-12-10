@@ -8,9 +8,12 @@ import {
   pendingRuns,
   suggestReadiness,
   activeDaysInWindow,
+  stepDays,
   type PendingRun,
 } from "@/lib/analytics";
 import { STAIRS_OPTIONS, runTraffic, todayISO, type StairsResponse } from "@/lib/program";
+import { runningOnHold } from "@/lib/holds";
+import { addDaysISO } from "@/lib/week-plan";
 import { pendingStairChecks, type PendingStairs } from "@/lib/restart";
 import { isRunLog, type Checkin, type HealthRow, type Readiness, type SymptomResponse } from "@/lib/types";
 import NextWorkout from "@/components/today/NextWorkout";
@@ -305,9 +308,15 @@ export default function TodayView() {
   const lastRunTraffic = lastRun
     ? runTraffic(lastRun.data.run_am_knee, lastRun.data.run_am_ankle)
     : null;
-  // A rolling count that only reflects what happened: any Volt log or Watch
-  // workout in the last 7 days. (It replaced "Week days n/6", whose 6 no plan set.)
-  const moved7 = activeDaysInWindow(logs, 7, new Date(`${today}T12:00:00`), watch.map((w) => w.date));
+  // A rolling count that only reflects what happened: any Volt log, Watch
+  // workout or walking day (7,000+ steps, 2026-12-10) in the last 7 days.
+  const moved7 = activeDaysInWindow(logs, 7, new Date(`${today}T12:00:00`), [...watch.map((w) => w.date), ...stepDays(health)]);
+  // Steps a day over the last 7 settled days (today is still syncing). Days
+  // with no count are left out, not counted as zero.
+  const stepStart = addDaysISO(today, -7);
+  const stepsGot = health.filter((h) => h.date >= stepStart && h.date < today && h.steps != null).map((h) => h.steps as number);
+  const stepAvg = stepsGot.length ? { avg: stepsGot.reduce((a, b) => a + b, 0) / stepsGot.length, days: stepsGot.length } : null;
+  const showSteps = runningOnHold();
   const lift = useMemo(() => featuredLift(logs), [logs]);
 
   // Today's only proactive strip item is a gentle bleeding-day note. Everything
@@ -480,7 +489,7 @@ export default function TodayView() {
 
       {/* The week: the plan's, when there is one (planned against done,
           aerobic included); the old rotation card otherwise. */}
-      <div className="mt-4">{plan.block ? <PlanWeekStrip /> : <WeekBalance />}</div>
+      <div className="mt-4">{plan.block ? <PlanWeekStrip health={health} /> : <WeekBalance />}</div>
 
       {/* Resume an unfinished session (survives an app reload) */}
       <ResumeSessionCard />
@@ -531,7 +540,14 @@ export default function TodayView() {
           <div className="label mt-1.5">{moved7 === 1 ? "Day" : "Days"} moved · last 7</div>
         </div>
         <div className="bg-surface p-3">
-          {lastRunTraffic ? (
+          {showSteps ? (
+            <>
+              <div className={`stat-num text-[26px] ${stepAvg ? "text-ink" : "text-faint"}`}>
+                {stepAvg ? `${(stepAvg.avg / 1000).toFixed(1)}k` : "—"}
+              </div>
+              <div className="label mt-1.5">Steps a day · last {stepAvg && stepAvg.days < 7 ? stepAvg.days : 7}</div>
+            </>
+          ) : lastRunTraffic ? (
             <>
               <div className={`stat-num text-[26px] ${lightColor(lastRunTraffic.light)}`}>
                 RUN ●

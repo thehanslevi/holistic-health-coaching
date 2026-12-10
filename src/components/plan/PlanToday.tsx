@@ -58,7 +58,6 @@ function Lifts({ s }: { s: PlanSession }) {
 const STATUS: Partial<Record<PlanSession["status"], { text: string; cls: string }>> = {
   done: { text: "Done", cls: "text-accent" },
   partial: { text: "Partly done", cls: "text-hold" },
-  missed: { text: "Missed", cls: "text-stop" },
 };
 
 /** Any workout, whatever the plan says (2026-11-23, her ask): this week's

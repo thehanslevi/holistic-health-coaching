@@ -33,7 +33,7 @@ const when = (iso: string) =>
 const TRIGGER: Record<RedPen["trigger"], string> = {
   first: "",
   logged: "after a session",
-  missed: "after a miss",
+  missed: "after the week shifted",
   her_change: "after your change",
   weekly: "for the week",
 };

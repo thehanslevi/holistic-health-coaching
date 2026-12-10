@@ -76,7 +76,7 @@ export default function PlanWeek() {
                 <span className="text-[13px] leading-snug">
                   {live.length === 0 && !extraOn(d.date).length && <span className="text-faint">Nothing planned</span>}
                   {live.map((s, i) => (
-                    <span key={s.id} className={s.discipline === "rest" ? "text-faint" : s.status === "missed" ? "text-stop line-through decoration-stop" : "text-ink"}>
+                    <span key={s.id} className={s.discipline === "rest" ? "text-faint" : s.status === "missed" ? "text-faint" : "text-ink"}>
                       {i > 0 ? " · " : ""}
                       {weekLine(s)}
                       {s.status === "partial" ? " (part)" : ""}

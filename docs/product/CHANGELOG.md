@@ -3,6 +3,35 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-12-10 · v7.6 — The week stops counting against her; walks count (NOT LIVE)
+
+Hannah, Dec 10, on Today's week card: "it's discouraged when it has workouts
+crossed out and just says 'missed' a lot if my schedule gets thrown off, and
+also that it says 'moved 1 of 7 days' (which is also inaccurate, for example if
+I walk 5-8 miles but don't "log" a formal workout several days of the week)".
+Her Apple Health record agreed: 10,000–18,600 steps on six of the last seven
+days, one logged or Watch workout.
+
+**Changed:**
+1. **Week card:** no red, no strike-through, no "missed". A session whose day
+   passed stays as a quiet outline. Under each day, that day's steps ("14k").
+   "Strength 0/3" is gone; two lines instead: Done (only what's done) and Ahead
+   (from today on).
+2. **Days moved · last 7** counts a day with 7,000+ steps as moved, as well as
+   logs and Watch workouts. A day with no step count isn't counted.
+3. **The run tile** shows steps a day over the last 7 settled days while
+   running is on hold.
+4. **The plan's week list** shows a passed session in grey, not red and
+   crossed out; today's card no longer says "Missed"; a rewrite after one says
+   "after the week shifted".
+5. **The coach** is told the same days-moved count, walks included.
+
+**Claude's calls:** the 7,000-step line (the 2025 Lancet Public Health
+step-count meta-analysis put most of the gains near 7,000 a day), the "Done"
+and "Ahead" lines, the run tile's swap to steps, "after the week shifted".
+
+**Checked:** 252 tests, typecheck, lint on the changed files. No model calls.
+
 ## 2026-12-10 · v7.5 — Her PT plan: a daily routine on Today, PT-led workouts (LIVE 12-10)
 
 Hannah, Dec 10: "Want you to review all the related projects I have and update

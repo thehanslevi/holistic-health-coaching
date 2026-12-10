@@ -2,7 +2,7 @@
 // what the 48h rule can still fit. Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeDaysInWindow, nextMove, weekMix, type TrainingCycle, type WatchWorkout } from "./analytics.ts";
+import { activeDaysInWindow, nextMove, stepDays, weekMix, type TrainingCycle, type WatchWorkout } from "./analytics.ts";
 import type { LogRow, SessionLogData } from "./types.ts";
 
 function lift(date: string, key = "A"): LogRow {
@@ -49,6 +49,17 @@ test("Watch walks and swims count as aerobic, 'other' only as a day moved", () =
   const mix = weekMix([], MON, NOW, [watch("2026-11-09", "walking"), watch("2026-11-10", "swimming"), watch("2026-11-11", "other")]);
   assert.equal(mix.aerobicDone, 2);
   assert.equal(mix.activeDays, 3);
+});
+
+test("walking days count as days moved; no step count is no day", () => {
+  const health = [
+    { date: "2026-11-09", steps: 15926 },
+    { date: "2026-11-10", steps: 6999 },
+    { date: "2026-11-11", steps: null },
+    { date: "2026-11-12", steps: 7000 },
+  ];
+  assert.deepEqual(stepDays(health), ["2026-11-09", "2026-11-12"]);
+  assert.equal(activeDaysInWindow([lift("2026-11-09")], 7, NOW, stepDays(health)), 2);
 });
 
 test("days moved in the last 7 include Watch-only days", () => {

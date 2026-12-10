@@ -12,7 +12,7 @@ import {
   type SessionKey,
   type Tier,
 } from "@/lib/program";
-import { activeDaysInWindow, dayLine, storedActivity, watchKind, watchLabel, watchNotLogged, weekDays } from "@/lib/analytics";
+import { MOVED_STEPS, activeDaysInWindow, dayLine, stepDays, storedActivity, watchKind, watchLabel, watchNotLogged, weekDays } from "@/lib/analytics";
 import { returnDecision, returnState, shortDay } from "@/lib/return";
 import { addDays, isStrengthLog, mondayOf as mondayOfDate, nextWorkout, type ScheduleMove } from "@/lib/schedule";
 import { restartStatus, restartStatusText } from "@/lib/restart";
@@ -130,7 +130,7 @@ export async function buildCoachCore(): Promise<string> {
       db.from("hrl_health").select("*").order("date", { ascending: false }).limit(1),
       db
         .from("hrl_health")
-        .select("hrv")
+        .select("date, hrv, steps")
         .gte("date", daysAgoISO(60))
         .order("date", { ascending: false }),
       db.from("hrl_recovery").select("*").order("date", { ascending: false }).limit(1),
@@ -241,11 +241,11 @@ export async function buildCoachCore(): Promise<string> {
     );
   }
   lines.push(
-    `Days with any activity in the last 7 (Volt logs or Watch): ${activeDaysInWindow(
+    `Days moved in the last 7 (Volt logs, Watch workouts, or ${MOVED_STEPS.toLocaleString("en-US")}+ steps; she walks a lot without logging it): ${activeDaysInWindow(
       (recentRes.data ?? []) as unknown as LogRow[],
       7,
       new Date(`${today}T12:00:00`),
-      watch.map((w) => w.date),
+      [...watch.map((w) => w.date), ...stepDays((hrvRes.data ?? []) as { date: string; steps: number | null }[])],
     )}.`,
   );
 

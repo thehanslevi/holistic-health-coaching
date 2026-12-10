@@ -3,14 +3,16 @@
 // Today's week, from the plan (2026-11-23): replaces the old rotation week card,
 // which counted only what was done and spoke for a rotation the plan had
 // replaced ("NEXT: Full Body A" under a plan that said B). Each day shows its
-// planned sessions, done or missed, plus anything she did that wasn't planned;
-// under it, how far through the week's sessions she is, aerobic included.
+// planned sessions, plus anything she did that wasn't planned, and her steps.
+// 2026-12-10, her ask: no crossed-out "missed" days and no 0/3 when the week
+// shifts. A session that didn't happen just stays quiet; under the days, what's
+// done and what's still ahead.
 
 import { useMemo } from "react";
 import { todayISO } from "@/lib/program";
 import { sheetWeek, workoutKeyOf, type PlanSession } from "@/lib/plan-view";
 import { kindOf, mondayOfISO } from "@/lib/week-plan";
-import { isRunLog, isSessionLog, isXtrainLog, type LogRow } from "@/lib/types";
+import { isRunLog, isSessionLog, isXtrainLog, type HealthRow, type LogRow } from "@/lib/types";
 import { useApp } from "@/components/AppShell";
 
 const DAY = ["M", "T", "W", "T", "F", "S", "S"];
@@ -33,7 +35,7 @@ function logTile(r: LogRow): string {
   return "Log";
 }
 
-export default function PlanWeekStrip() {
+export default function PlanWeekStrip({ health = [] }: { health?: HealthRow[] }) {
   const { plan, planConfig, logs } = useApp();
   const today = todayISO();
   const countsAs = planConfig.week?.countsAs;
@@ -45,18 +47,25 @@ export default function PlanWeekStrip() {
     [logs, monday, days, linked],
   );
 
-  // Planned against done, by kind, for the whole week.
+  const steps = new Map(health.filter((h) => h.steps != null).map((h) => [h.date, h.steps as number]));
+
+  // What's done this week and what's still ahead (today on), by kind. Sessions
+  // whose day has passed aren't counted against her.
   const all = days.flatMap((d) => d.sessions).filter((s) => s.discipline !== "rest");
-  const count = (k: (x: string) => boolean) => {
-    const of = all.filter((s) => k(kindOf(s, countsAs)));
-    return { done: of.filter((s) => s.status === "done" || s.status === "partial").length, of: of.length };
-  };
-  const rows = [
-    { label: "Strength", ...count((k) => k === "strength") },
-    { label: "Runs", ...count((k) => k === "run") },
-    { label: "Rides", ...count((k) => k === "ride") },
-    { label: "Swims", ...count((k) => k === "swim" || k === "rideOrSwim") },
-  ].filter((r) => r.of > 0);
+  const isDone = (s: PlanSession) => s.status === "done" || s.status === "partial";
+  const kinds = [
+    { label: "Strength", is: (k: string) => k === "strength" },
+    { label: "Run", is: (k: string) => k === "run" },
+    { label: "Ride", is: (k: string) => k === "ride" },
+    { label: "Swim", is: (k: string) => k === "swim" || k === "rideOrSwim" },
+    { label: "Other", is: (k: string) => !["strength", "run", "ride", "swim", "rideOrSwim"].includes(k) },
+  ];
+  const tally = (pick: (s: PlanSession) => boolean) =>
+    kinds
+      .map((k) => ({ label: k.label, n: all.filter((s) => pick(s) && k.is(kindOf(s, countsAs))).length }))
+      .filter((r) => r.n > 0);
+  const done = tally(isDone);
+  const ahead = tally((s) => !isDone(s) && s.date >= today);
 
   return (
     <div className="border border-line bg-surface p-3.5">
@@ -76,14 +85,13 @@ export default function PlanWeekStrip() {
               <div className={`label text-center !tracking-[0.08em] ${isToday ? "!text-accent" : ""}`}>{DAY[i]}</div>
               {d.sessions.map((s) => {
                 const k = kindOf(s, countsAs);
-                const done = s.status === "done" || s.status === "partial";
                 const cls =
                   s.discipline === "rest"
                     ? "text-faint"
-                    : done
+                    : isDone(s)
                       ? "bg-accent text-accent-ink"
-                      : s.status === "missed"
-                        ? "border border-stop/60 text-stop line-through"
+                      : d.date < today
+                        ? "border border-line text-faint"
                         : "border border-line-strong text-muted";
                 return (
                   <div key={s.id} className={`display text-[11px] text-center leading-none py-1 mt-1 ${cls}`}>
@@ -96,26 +104,34 @@ export default function PlanWeekStrip() {
                   {logTile(r)}
                 </div>
               ))}
+              {steps.has(d.date) && d.date <= today && (
+                <div className="num text-[10px] text-center text-muted mt-1.5" title={`${steps.get(d.date)!.toLocaleString("en-US")} steps`}>
+                  {Math.round(steps.get(d.date)! / 1000)}k
+                </div>
+              )}
             </div>
           );
         })}
       </div>
-      {rows.length > 0 && (
-        <div className="flex flex-wrap gap-x-3.5 gap-y-1 mt-3 text-[12px] text-muted">
-          {rows.map((r) => (
-            <span key={r.label}>
-              {r.label}{" "}
-              <span className="num text-ink">
-                {r.done}/{r.of}
+      {[
+        { label: "Done", rows: done },
+        { label: "Ahead", rows: ahead },
+      ]
+        .filter((g) => g.rows.length > 0)
+        .map((g) => (
+          <div key={g.label} className="flex flex-wrap gap-x-3 gap-y-1 mt-2 first-of-type:mt-3 text-[12px] text-muted">
+            <span className="label !tracking-[0.1em] w-12">{g.label}</span>
+            {g.rows.map((r) => (
+              <span key={r.label}>
+                {r.label} <span className="num text-ink">{r.n}</span>
               </span>
-            </span>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        ))}
       <div className="text-[11px] text-faint mt-2">
         <span className="inline-block w-2 h-2 bg-accent mr-1 align-middle" />
         done · <span className="inline-block w-2 h-2 bg-ink mr-1 ml-1 align-middle" />
-        done, not planned · <span className="text-stop line-through">missed</span>
+        done, not planned · 12k = steps that day
       </div>
     </div>
   );

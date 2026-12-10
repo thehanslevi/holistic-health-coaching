@@ -886,6 +886,17 @@ export function listWeekSummaries(logs: LogRow[], now: Date = new Date(), watch:
  * guilt-free momentum stat — a rolling count that reflects how much she's been
  * moving without any streak to "break." Local dates, matching logged_at.
  */
+/** A day she walked this much counts as a day moved, logged or not (her ask,
+ *  2026-12-10: 5–8 mile walks weren't counting). 7,000 is Claude's line, from
+ *  the step-count meta-analysis that put most of the gains near 7,000 a day
+ *  (Ding et al., Lancet Public Health, 2025). */
+export const MOVED_STEPS = 7000;
+
+/** Dates whose Apple Health step count reached MOVED_STEPS. No count is no day. */
+export function stepDays(rows: { date: string; steps: number | null }[], min = MOVED_STEPS): string[] {
+  return rows.filter((r) => r.steps != null && r.steps >= min).map((r) => r.date);
+}
+
 export function activeDaysInWindow(
   logs: LogRow[],
   days: number,
