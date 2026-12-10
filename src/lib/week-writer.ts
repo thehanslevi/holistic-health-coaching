@@ -7,6 +7,7 @@ import { holdsText, runningOnHold } from "@/lib/holds";
 import { buildLibrary, libraryText } from "@/lib/library";
 import { sessionModeOf } from "@/lib/log-view";
 import { getActivePlanConfig, getResolvedProgram } from "@/lib/program-server";
+import { SLOTS } from "@/lib/workouts";
 import { isStrengthLog } from "@/lib/schedule";
 import { supabase } from "@/lib/supabase";
 import { activityText, runsText, type WatchWorkout } from "@/lib/training-history";
@@ -145,7 +146,9 @@ async function load(input: { from: string; to: string; holds: Hold[]; maxNewLift
     exposures: Math.max(1, config.progression.exposures || 2),
     aerobicActivities: ACTIVITIES.filter((a) => a.group === "aerobic").map((a) => a.name),
     herActivities: HER_ACTIVITIES,
-    maxSets: Math.max(1, ...config.sequence.flatMap((k) => sessions[k].exercises.map((e) => e.sets))),
+    // Her PT plan's doses count as hers (3 × 8–12 on the left knee extension,
+    // 2026-12-10), as do the four rotating workouts' slots.
+    maxSets: Math.max(1, ...config.sequence.flatMap((k) => sessions[k].exercises.map((e) => e.sets)), ...sessions.P1.exercises.map((e) => e.sets), ...SLOTS.map((s) => s.sets)),
     today,
     careRoutines: Object.fromEntries(routines.map((r) => [r.name, r.items])),
     week: config.week ?? null,

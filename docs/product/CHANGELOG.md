@@ -3,7 +3,7 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
-## 2026-12-10 · v7.5 — Her PT plan: a daily routine on Today, PT-led workouts (NOT LIVE)
+## 2026-12-10 · v7.5 — Her PT plan: a daily routine on Today, PT-led workouts (LIVE 12-10)
 
 Hannah, Dec 10: "Want you to review all the related projects I have and update
 the coaching app to reflect all of my most recent priorities. Also, need to
@@ -55,7 +55,7 @@ lifts after the PT block; the card's labels ("Cues", "Right ankle", "Not saved
 to the app yet. Kept on this phone."). "Reset" is from her checklist.
 
 **Migration 0013 applied** Dec 10 at her go ("Yes, add the column"):
-`hrl_recovery.care` exists, so ticks save once this is deployed.
+`hrl_recovery.care` exists, so ticks save.
 
 **The next block, hand-drafted (her pick, Dec 10: "draft option b").** No
 model. `src/lib/pt-block.ts` builds it and `scripts/draft-pt-block.ts` checks
@@ -73,24 +73,31 @@ what travel allows from Dec 24; Sunday's copy-forward writes their days. Her
 words: the lift objectives, the progression rule, the weekly fit, "Gentle daily
 routine or recovery day". Claude's: the name, aim, minutes, effort numbers,
 Wednesday's gym visit (her calendar shows Mon 14 and Fri 18), and the note.
-Unit tests check both pass on her record as read Dec 10.
+Unit tests check both pass on her record as read Dec 10. On her live record the
+rotation picks D (Mon), A (Wed), B (Fri), since her last workout was C.
 
-**Waits on Hannah:**
-- `scripts/apply-pt-plan.ts --write` (no model): her plan's week (no runs, one
-  pain-free ride or dance, 2–3 short swims, Sunday rest, 4–7 h, Mon/Wed/Fri,
-  30–45 min) and notes; her profile's knee, ankle and weekly lines plus a
-  shoulder line and her December; Dec 11–13 as one change with "put it back"
-  (Friday's run becomes her 7:30 park walk, Saturday's Full Body C is rebuilt
-  around the PT lifts, Sunday is rest). The numbers are Claude's draft from
-  her PT plan and December.
-- On her Mac, after `apply-pt-plan.ts --write`: `scripts/draft-pt-block.ts`,
-  then `scripts/save-plan.ts private/pt-block-2026-12-14.json --write`.
-- Her private coach prompt (COACH_SYSTEM_PROMPT) isn't in the repo; anything
-  in it about running being back in now disagrees with the plan.
-- The deploy.
+The plan check's set cap now counts her PT plan's doses (P1) and the rotating
+workouts' slots, not only the A/B sequence: the knee extension's 3 sets were
+refused as "more than her plan's 2".
+
+**Done Dec 10, from Claude's session at her word ("Then I'll do it from
+here" after "that's not simple"), no model:**
+- Deployed to production (holistic-health-coaching.vercel.app).
+- `scripts/apply-pt-plan.ts --write`: her plan's week (no runs, one pain-free
+  ride or dance, 2–3 short swims, Sunday rest, 4–7 h, Mon/Wed/Fri, 30–45 min)
+  and notes; her profile's knee, ankle and weekly lines plus a shoulder line
+  and her December; Dec 11–13 as one change with "put it back" (Friday's run
+  becomes her 7:30 park walk, Saturday's Full Body C is rebuilt around the PT
+  lifts, Sunday is rest). The numbers are Claude's draft from her PT plan and
+  December. Backup in `private/`.
+- `scripts/draft-pt-block.ts`, then `scripts/save-plan.ts --write`: the block
+  and Dec 14–20 are stored.
+
+**Still open:** her private coach prompt (COACH_SYSTEM_PROMPT, a sensitive
+Vercel variable) isn't in the repo; anything in it about running being back in
+now disagrees with the plan.
 
 **Checked:** 251 tests, typecheck, and lint on the new code. No model calls.
-The live database was only read, apart from migration 0013.
 
 ## 2026-11-23 · v7.4 — Four strength workouts that rotate, no model (LIVE 11-23)
 
