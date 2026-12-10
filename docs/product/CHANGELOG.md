@@ -54,9 +54,28 @@ from "below the painful overhead range"; the abduction-only machine
 lifts after the PT block; the card's labels ("Cues", "Right ankle", "Not saved
 to the app yet. Kept on this phone."). "Reset" is from her checklist.
 
+**Migration 0013 applied** Dec 10 at her go ("Yes, add the column"):
+`hrl_recovery.care` exists, so ticks save once this is deployed.
+
+**The next block, hand-drafted (her pick, Dec 10: "draft option b").** No
+model. `src/lib/pt-block.ts` builds it and `scripts/draft-pt-block.ts` checks
+it against her record with the coach's own block and week checks, then writes
+`private/pt-block-2026-12-14.json` for `scripts/save-plan.ts`. "Left quad,
+right foot, shoulders", 3 weeks from Dec 14 (to Jan 3): the left single-leg
+knee extension and leg press found light in week 1, held in week 2, one step up
+in week 3 if every set reached the top of the range with control and the knee
+felt reliable; the leg curl and seated row held where her record has them (60
+lb; 75 lb, a step under her September 85 after three months away); running
+"None" each week. Dec 14–20: gym Mon/Wed/Fri with a 15-minute swim after,
+optional pain-free stationary bike Tue (45 min), comfortable mobility Thu
+(30 min), dance night Sat (her calendar, 60 min), rest Sun. Weeks 2 and 3 say
+what travel allows from Dec 24; Sunday's copy-forward writes their days. Her
+words: the lift objectives, the progression rule, the weekly fit, "Gentle daily
+routine or recovery day". Claude's: the name, aim, minutes, effort numbers,
+Wednesday's gym visit (her calendar shows Mon 14 and Fri 18), and the note.
+Unit tests check both pass on her record as read Dec 10.
+
 **Waits on Hannah:**
-- Migration 0013. Until it's applied, ticks stay on the phone and the card
-  says they aren't saved.
 - `scripts/apply-pt-plan.ts --write` (no model): her plan's week (no runs, one
   pain-free ride or dance, 2–3 short swims, Sunday rest, 4–7 h, Mon/Wed/Fri,
   30–45 min) and notes; her profile's knee, ankle and weekly lines plus a
@@ -64,13 +83,14 @@ to the app yet. Kept on this phone."). "Reset" is from her checklist.
   (Friday's run becomes her 7:30 park walk, Saturday's Full Body C is rebuilt
   around the PT lifts, Sunday is rest). The numbers are Claude's draft from
   her PT plan and December.
-- The next block: this one ends Dec 13.
+- On her Mac, after `apply-pt-plan.ts --write`: `scripts/draft-pt-block.ts`,
+  then `scripts/save-plan.ts private/pt-block-2026-12-14.json --write`.
 - Her private coach prompt (COACH_SYSTEM_PROMPT) isn't in the repo; anything
   in it about running being back in now disagrees with the plan.
 - The deploy.
 
-**Checked:** tests, typecheck, and lint on the new code. No model calls. The
-live database was only read.
+**Checked:** 251 tests, typecheck, and lint on the new code. No model calls.
+The live database was only read, apart from migration 0013.
 
 ## 2026-11-23 · v7.4 — Four strength workouts that rotate, no model (LIVE 11-23)
 

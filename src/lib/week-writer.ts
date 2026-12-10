@@ -63,6 +63,12 @@ export { SHEET_HOLDS, holdsText } from "@/lib/holds";
 
 type Loaded = { ctx: CheckContext; extra: string };
 
+/** The plan check's context from her record, with no model (the hand-drafted
+ *  block uses it: scripts/draft-pt-block.ts). */
+export async function loadCheckContext(input: { from: string; to: string; holds: Hold[]; maxNewLifts?: number }): Promise<CheckContext> {
+  return (await load(input)).ctx;
+}
+
 /** Her data, the check's context, and the coach's reading, for a first plan or a rewrite. */
 async function load(input: { from: string; to: string; holds: Hold[]; maxNewLifts?: number }): Promise<Loaded> {
   const db = supabase();
