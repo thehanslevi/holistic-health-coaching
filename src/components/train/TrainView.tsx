@@ -39,6 +39,8 @@ export default function TrainView() {
     ...rotation.map((key) => ({ key, role: rotation.length > 1 ? `Gym ${key}` : "Gym", mode: "full" as SessionMode })),
     ...(planConfig.shortSession ? [{ key: planConfig.shortSession, role: "Short", mode: "short" as SessionMode }] : []),
     ...(planConfig.homeSession ? [{ key: planConfig.homeSession, role: "Home", mode: "home" as SessionMode }] : []),
+    // Her PT plan's gym block (2026-12-10), on its own for a short gym visit.
+    ...(rotation.includes("P1") ? [] : [{ key: "P1" as SessionKey, role: "PT", mode: "full" as SessionMode }]),
   ];
   const inPlan = new Set(roles.map((r) => r.key));
   const [screen, setScreen] = useState<Screen>({ name: "home" });

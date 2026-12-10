@@ -11,7 +11,16 @@ const FIELDS = [
   "post_training_fuel",
   "protein_floor",
   "note",
+  "care",
 ] as const;
+
+/** Daily PT ticks: a short list of exercise keys, or null for none. */
+const careOf = (v: unknown): string[] | null | undefined =>
+  v === null
+    ? null
+    : Array.isArray(v) && v.length <= 24 && v.every((k) => typeof k === "string" && /^[a-z0-9_]{1,40}$/.test(k))
+      ? [...new Set(v as string[])]
+      : undefined;
 
 export async function GET(req: NextRequest) {
   const unauthorized = checkAuth(req);
@@ -41,7 +50,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const date = (body?.date as string) || todayISO();
     const row: Record<string, unknown> = { date, updated_at: new Date().toISOString() };
-    for (const f of FIELDS) if (body?.[f] !== undefined) row[f] = body[f];
+    for (const f of FIELDS) if (body?.[f] !== undefined) row[f] = f === "care" ? careOf(body[f]) : body[f];
+    if (body?.care !== undefined && row.care === undefined) return NextResponse.json({ error: "care must be a list of exercise keys" }, { status: 400 });
     const { data, error } = await supabase()
       .from("hrl_recovery")
       .upsert(row, { onConflict: "date" })

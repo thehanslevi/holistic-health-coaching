@@ -5,6 +5,7 @@
 // order with their targets, care before and after, and one Start. Changes the
 // coach made since show in red pen, each with "put it back".
 
+import { runningOnHold } from "@/lib/holds";
 import { useMemo } from "react";
 import { todayISO } from "@/lib/program";
 import { addDaysISO, mondayOfISO } from "@/lib/week-plan";
@@ -95,9 +96,13 @@ function SomethingElse() {
                 {sessions[k]?.label ?? `Gym ${k}`}
               </button>
             ))}
-        <button className={chip} onClick={() => goTrain({ type: "run" })}>
-          A run
-        </button>
+        {/* Not offered while running is on hold (her PT plan, 2026-12-10).
+            A run she does anyway is still logged from Today's Log run. */}
+        {!runningOnHold() && (
+          <button className={chip} onClick={() => goTrain({ type: "run" })}>
+            A run
+          </button>
+        )}
         <button className={chip} onClick={() => goTrain({ type: "xtrain" })}>
           Another activity
         </button>

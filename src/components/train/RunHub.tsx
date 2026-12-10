@@ -12,6 +12,7 @@ import {
   todayISO,
 } from "@/lib/program";
 import type { FuelStatus, LogRow, RunLogData } from "@/lib/types";
+import { heldBy } from "@/lib/holds";
 import {
   Button,
   Card,
@@ -26,6 +27,10 @@ import SavedSummary from "@/components/train/SavedSummary";
 import { useApp } from "@/components/AppShell";
 
 type RunTab = "warmup" | "log" | "cooldown" | "durability";
+
+// Her sheet's holds apply here too: the seated calf raise waits on the right
+// ankle's exam (her PT plan, 2026-12-10).
+const DURABILITY = RUN_DURABILITY.filter((s) => !heldBy(s.name));
 
 const RUN_FIELDS: { id: keyof RunLogData; label: string; type: string; placeholder?: string }[] = [
   { id: "run_date", label: "Date", type: "date" },
@@ -177,7 +182,7 @@ export default function RunHub({
             { value: "warmup", label: "Warm-up" },
             { value: "log", label: "Log" },
             { value: "cooldown", label: "Cooldown" },
-            { value: "durability", label: "Durability" },
+            ...(DURABILITY.length ? [{ value: "durability" as const, label: "Durability" }] : []),
           ]}
         />
       </div>
@@ -356,7 +361,7 @@ export default function RunHub({
       {tab === "durability" && (
         <div>
           <div className="text-xs text-muted mb-3">Do after lifting or on a non-run day — twice weekly.</div>
-          {RUN_DURABILITY.map((s) => (
+          {DURABILITY.map((s) => (
             <Card key={s.name} className="p-3.5 mb-2">
               <div className="text-sm font-semibold text-ink">
                 {s.name} <span className="font-normal text-muted">— {s.dose}</span>

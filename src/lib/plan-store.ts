@@ -6,6 +6,7 @@
 // said is always on record.
 
 import { supabase } from "@/lib/supabase";
+import { heldBy } from "@/lib/holds";
 import { addDaysISO, daysBetween, kindOf, mondayOfISO, type BlockDraft, type PlannedDay, type WeekDraft, type WeekShape } from "@/lib/week-plan";
 import { WORKOUT_KEYS, nextWorkout } from "@/lib/workouts";
 import { workoutMaker } from "@/lib/workouts-store";
@@ -464,7 +465,14 @@ export async function copyWeekForward(today: string): Promise<{ written: number 
   if (cur.error) throw new Error(cur.error.message);
   if (next.data?.length || !cur.data?.length) return { written: 0 };
   const week = Math.floor(daysBetween(block.startsOn, nextMonday) / 7);
-  const thisWeek = (cur.data ?? []).map(sessionOf);
+  // What her sheet has put on hold since (a run, while the ankle waits on its
+  // exam) is not copied, and neither is held care.
+  const held = (s: PlanSession) => !!heldBy(`${s.discipline} ${s.title ?? ""} ${s.activity ?? ""} ${s.detail ?? ""}`);
+  const thisWeek = (cur.data ?? []).map(sessionOf).filter((s) => !held(s));
+  const careOf = (s: PlanSession) => {
+    const care = s.care?.filter((c) => !heldBy(c.name));
+    return care?.length ? { care } : {};
+  };
   const lifted = block.lifts;
   const copied = (s: PlanSession): PlannedDay => ({
     date: addDaysISO(s.date, 7),
@@ -475,7 +483,7 @@ export async function copyWeekForward(today: string): Promise<{ written: number 
     purpose: s.discipline === "rest" ? "Your rest day, same place as last week." : "Same place in the week as last week.",
     ...(s.activity ? { activity: s.activity } : {}),
     ...(s.detail ? { detail: s.detail } : {}),
-    ...(s.care ? { care: s.care } : {}),
+    ...careOf(s),
     ...(s.lifts
       ? {
           lifts: s.lifts.map((l) => {
@@ -499,8 +507,9 @@ export async function copyWeekForward(today: string): Promise<{ written: number 
     if (s.discipline !== "strength" || !workoutKeyOf(s.title)) return copied(s);
     key = nextWorkout(key);
     const w = make(key, addDaysISO(s.date, 7));
-    return { ...w, key: s.key, minutes: s.minutes ?? w.minutes, purpose: "Same place in the week as last week; the next workout in the rotation.", ...(s.care ? { care: s.care } : {}) };
+    return { ...w, key: s.key, minutes: s.minutes ?? w.minutes, purpose: "Same place in the week as last week; the next workout in the rotation.", ...careOf(s) };
   });
+  if (!days.length) return { written: 0 };
   const id = await beginRewrite({ trigger: "weekly", ref: "copied forward", from: nextMonday, to: addDaysISO(nextMonday, 6) });
   if (!id) return { written: 0 };
   await applyRewrite(id, { days, changes: [], note: "Next week copied from this one, with the next workouts in the rotation and the block's targets." }, { seconds: 0, model: "none (copied forward)" });

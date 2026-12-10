@@ -6,6 +6,7 @@ import { ATHLETE_TZ, daysAgoISO, formatAthleteTime, mondayOf, todayISO } from "@
 import {
   PHASE,
   PHASE_MODEL_SUMMARY,
+  PT_DAILY,
   ROLLING_RULES,
   runTraffic,
   type SessionKey,
@@ -321,9 +322,12 @@ export async function buildCoachCore(): Promise<string> {
     sleep_quality: number | null;
     post_training_fuel: string | null;
     protein_floor: string | null;
+    care?: unknown;
   } | null;
   if (recovery) {
+    const ticked = Array.isArray(recovery.care) ? recovery.care.filter((k) => PT_DAILY.some((p) => p.key === k)).length : null;
     const bits = [
+      ticked != null ? `daily PT (her PT plan's routine): ${ticked} of ${PT_DAILY.length} ticked` : null,
       recovery.fueled != null ? `fueled: ${recovery.fueled ? "yes" : "no"}` : null,
       recovery.post_run_protocol != null
         ? `ankle post-run protocol: ${recovery.post_run_protocol ? "done" : "not done"}`

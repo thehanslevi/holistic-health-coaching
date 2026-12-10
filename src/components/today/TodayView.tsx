@@ -15,6 +15,7 @@ import { pendingStairChecks, type PendingStairs } from "@/lib/restart";
 import { isRunLog, type Checkin, type HealthRow, type Readiness, type SymptomResponse } from "@/lib/types";
 import NextWorkout from "@/components/today/NextWorkout";
 import PlanToday from "@/components/plan/PlanToday";
+import DailyPT from "@/components/today/DailyPT";
 import { cycleChip, cyclePractical, type CycleState } from "@/lib/cycle";
 import { freshness } from "@/lib/freshness";
 import { Button, inputClass } from "@/components/ui";
@@ -473,6 +474,9 @@ export default function TodayView() {
       {/* The coached plan's day when there is one; otherwise the next workout in
           the rotation: start it, do the short version, or move it. */}
       {plan.block && plan.sessions.length ? <PlanToday /> : <NextWorkout />}
+
+      {/* Her PT plan's daily routine (2026-12-10), every day, ticked by date. */}
+      <DailyPT />
 
       {/* The week: the plan's, when there is one (planned against done,
           aerobic included); the old rotation card otherwise. */}

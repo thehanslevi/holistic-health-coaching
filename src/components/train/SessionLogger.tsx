@@ -1,5 +1,6 @@
 "use client";
 
+import { heldBy } from "@/lib/holds";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import { lastSessionLog, sessionAdjustment } from "@/lib/analytics";
@@ -473,10 +474,13 @@ export default function SessionLogger({
   // the optional ones aren't offered. Everything below reads this session.
   const coreOnly = mode === "short" && !planConfig.shortSession && planConfig.shortCoreOnly && sessionKey !== "S1";
   const fullSession = fromPlan?.workout ?? sessions[sessionKey];
-  const session = useMemo(
-    () => (coreOnly ? { ...fullSession, exercises: fullSession.exercises.filter((e) => (e.tier ?? "A") === "A") } : fullSession),
-    [coreOnly, fullSession],
-  );
+  // Her sheet's holds reach the older templates too (Gym A's calf raise while
+  // the right ankle waits on its exam, from her PT plan, 2026-12-10).
+  const heldOut = useMemo(() => fullSession.exercises.filter((e) => heldBy(e.name)).map((e) => e.name), [fullSession]);
+  const session = useMemo(() => {
+    const exercises = fullSession.exercises.filter((e) => !heldOut.includes(e.name) && (!coreOnly || (e.tier ?? "A") === "A"));
+    return exercises.length === fullSession.exercises.length ? fullSession : { ...fullSession, exercises };
+  }, [coreOnly, fullSession, heldOut]);
 
   // Tier structure of this session: where the essential (Tier A) block ends and
   // whether there's anything past it. Drives the rail, the duration estimate, and
@@ -1085,6 +1089,7 @@ export default function SessionLogger({
             Last time: {prev.logged_at} — your numbers are pre-loaded
           </div>
         )}
+        {heldOut.length > 0 && <div className="label !text-hold mt-2">On hold for now: {heldOut.join(", ")}</div>}
 
         {adjust && (
           <div

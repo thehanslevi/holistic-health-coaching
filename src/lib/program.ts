@@ -84,7 +84,7 @@ export type ExerciseVariant = {
   note?: string;
 };
 
-export type SessionKey = "A" | "B" | "R1" | "S1" | "H1" | "L1" | "U1" | "L2" | "U2" | "C1" | "G1";
+export type SessionKey = "A" | "B" | "P1" | "R1" | "S1" | "H1" | "L1" | "U1" | "L2" | "U2" | "C1" | "G1";
 
 export type Session = {
   label: string;
@@ -92,6 +92,89 @@ export type Session = {
   exercises: Exercise[];
   cooldown: string[];
 };
+
+// ─── Her PT plan (pasted 2026-12-10) ──────────────────────────────────────────
+// Start rehab now, without waiting for the right-ankle assessment in January
+// 2027. Three priorities: rebuild the left quad; steady the right foot without
+// aggravating the swollen ankle; strengthen the shoulders below the painful
+// overhead range. A posterior tibial tendon problem is not confirmed, and the
+// ankle (recurring fluid-like swelling, tenderness right over the bone) is
+// loaded cautiously until it is examined. Doses and cues as she gave them.
+
+export type PtArea = "knee" | "foot" | "shoulder";
+export type PtItem = {
+  /** Stable key for her daily ticks (hrl_recovery.care). Never reuse one. */
+  key: string;
+  name: string;
+  area: PtArea;
+  dose: string;
+  cue: string;
+};
+
+/** Her plan's headings for each part of the daily routine. */
+export const PT_AREA_LABEL: Record<PtArea, string> = {
+  knee: "Left knee — quadriceps activation",
+  foot: "Right foot — low-load stability",
+  shoulder: "Both shoulders — comfortable range and control",
+};
+
+/** The daily routine: 10–15 min of mobility, activation and gentle foot
+ *  control, as a short warm-up or on its own. Her plan's words. */
+export const PT_DAILY: PtItem[] = [
+  { key: "quad_set_l", name: "Quad sets", area: "knee", dose: "8 × 5–10-second holds",
+    cue: "Sit with the left leg straight and supported. Tighten the thigh firmly as though pulling the kneecap upward. Relax fully between holds." },
+  { key: "tke_l", name: "Banded terminal knee extensions", area: "knee", dose: "2 × 12",
+    cue: "With a light band behind your left knee, straighten from a slight bend. Pause for 2 seconds, then bend slowly without letting the knee snap back." },
+  { key: "short_foot_r", name: "Seated short-foot exercise", area: "foot", dose: "2 × 8, hold 5 seconds",
+    cue: "Keep heel, big-toe base and little-toe base touching the floor. Gently shorten the foot to create slight arch tension, without curling the toes or forcing the arch high." },
+  { key: "toe_yoga_r", name: "Toe yoga", area: "foot", dose: "1 × 10 each pattern",
+    cue: "Raise the big toe while the four smaller toes remain down; reverse. Avoid gripping or twisting the ankle." },
+  { key: "ankle_pumps_r", name: "Unloaded ankle pumps", area: "foot", dose: "15 slow repetitions",
+    cue: "While seated, gently point and flex your right foot within a comfortable range. Don't push into the swollen area or a painful endpoint." },
+  { key: "table_slides", name: "Table slides", area: "shoulder", dose: "1–2 × 10",
+    cue: "Rest your forearms on a table and slide them forward to raise your arms. Stop before the familiar pain at the very top of the shoulders." },
+  { key: "er_iso", name: "External rotation isometrics", area: "shoulder", dose: "5 × 10-second holds each side",
+    cue: "Elbows tucked against your ribs and bent 90°. Press gently outward against a band or immovable resistance without moving the arms." },
+  { key: "thoracic_ext", name: "Seated thoracic extensions", area: "shoulder", dose: "8 slow repetitions",
+    cue: "With your arms crossed in front of your chest, gently extend your upper back over a chair backrest. Keep the movement comfortable." },
+];
+
+export const PT_DAILY_NOTE = "Keep movements comfortable rather than forcing range or resistance.";
+
+/** The right ankle until it is assessed, in her plan's stages and words. */
+export const PT_ANKLE_STAGES = {
+  rule: "Do not use exercise to push through pain directly over the ankle bone.",
+  startNow: "Seated arch activation, toe yoga, gentle ankle movement, supportive shoes, and orthotics. These should not increase swelling or tenderness.",
+  ifSettled: {
+    key: "inward_press_r",
+    name: "Seated inward-press isometrics",
+    dose: "5 × 10 seconds",
+    cue: "Press the inside of your forefoot against light resistance, without moving the ankle. Begin at very low effort and skip it if the bony spot hurts or swelling increases.",
+  },
+  later: "Later, once walking is comfortable and seated loading causes no pain or next-day flare, you could trial 1–2 sets of 8 unweighted seated heel raises.",
+  hold: "Single-leg standing calf raises, heavy seated calf raises, jumping, running, stair-stepper workouts, and aggressive resisted ankle inversion. These are not appropriate starting exercises with unexplained focal bony pain.",
+} as const;
+
+/** The gym additions, 2–3 nonconsecutive days a week, 20–30 minutes, in her
+ *  plan's order. Lifts she has a record on keep their ids; the new ones are
+ *  p1_ (a single-leg press or extension is not the two-leg lift, so it gets its
+ *  own history). */
+export const PT_GYM: Exercise[] = [
+  { id: "p1_knee_ext_l", name: "Left Single-Leg Knee Extension", sets: 3, reps: "8–12 reps", target: "Light; pick after a warm-up set", tier: "A", rest: "60–90 sec", side: "L", region: "lower", increment: 5, warmupSets: 1,
+    note: "Rebuild quadriceps size and strength. Prioritize this one: bilateral exercises can allow your stronger leg to do more work. Start with manageable resistance, lower slowly for about three seconds, and progress when you can complete the top end of the repetition range with good control. You don't need to isolate the VMO." },
+  { id: "p1_leg_press_l", name: "Left Single-Leg Leg Press", sets: 2, reps: "8–10 reps", target: "Light; pick after a warm-up set", tier: "A", rest: "90 sec", side: "L", region: "lower", increment: 5, warmupSets: 1,
+    note: "Improve left-leg loading without relying on the right leg. Starting dose 2–3 × 8–10." },
+  { id: "l1_leg_curl", name: "Leg Curl", sets: 2, reps: "10–12 reps", target: "55–60 lb", tier: "A", rest: "90 sec", region: "lower", increment: 5,
+    note: "Seated hamstring curl. Support overall knee strength." },
+  { id: "c1_hip_abd", name: "Hip Abduction (machine)", sets: 2, reps: "12–15 reps", target: "Moderate load", tier: "A", rest: "60 sec", region: "lower", increment: 5,
+    note: "Seated hip-abduction machine. Improve hip and pelvic stability." },
+  { id: "u1_row", name: "Seated Machine Row", sets: 2, reps: "12 reps", target: "75–85 lb", tier: "A", rest: "60–90 sec", region: "upper", increment: 5,
+    note: "Seated cable/band row. Build shoulder-blade and upper-back strength." },
+  { id: "p1_side_er", name: "Side-Lying Shoulder External Rotation", sets: 2, reps: "12 per side", target: "Light; pick after a warm-up set", tier: "A", rest: "45 sec", side: "each", region: "upper", increment: 1,
+    note: "Build rotator cuff strength without overhead movement." },
+  { id: "p1_serratus", name: "Supine Serratus Punches", sets: 2, reps: "12 reps", target: "No weight", tier: "A", rest: "45 sec", weighted: false, loadType: "bodyweight", region: "upper",
+    note: "Strengthen shoulder-blade control. Lie on your back with both arms pointing toward the ceiling, holding no weight initially. Reach upward a few inches by moving your shoulder blades, then slowly lower." },
+];
 
 export const PT_CIRCUIT = [
   { name: "Dynamic Hamstring Sweep", sets: 2, reps: "2 reps", note: "10 ft. Back & forth = 1 rep." },
@@ -104,7 +187,7 @@ export const PT_CIRCUIT = [
 export const EXERCISE_THERAPY = [
   { name: "Ankle CARs — Right", duration: "60 sec", note: "Slow full circles, max ROM, both directions." },
   { name: "Ankle CARs — Left", duration: "60 sec", note: "Slow full circles, max ROM, both directions." },
-  { name: "Short-Foot Exercise — Right", duration: "45 sec", note: "Scrunch toes toward heel. Builds plantar intrinsics. Key for pronation." },
+  { name: "Short-Foot Exercise — Right", duration: "45 sec", note: "Keep heel, big-toe base and little-toe base touching the floor. Gently shorten the foot to create slight arch tension, without curling the toes or forcing the arch high." },
   { name: "Banded Ankle Distraction — Right", duration: "60 sec", note: "Band at lower shin, step into dorsiflexion. Reduces morning stiffness." },
   { name: "Kickstand RDL", duration: "3 min 30 sec", note: "Left emphasis." },
   { name: "Standing Groin Stretch", duration: "1 min 15 sec" },
@@ -115,7 +198,7 @@ export const EXERCISE_THERAPY = [
 export const RUN_WARMUP = {
   steps: [
     { step: 1, name: "Brisk Walk", dose: "2–3 min", note: "Raise tissue temperature. Check gait symmetry — does anything feel off before you start?" },
-    { step: 2, name: "Short-Foot Exercise", dose: "2 × 20–30 sec", note: "Scrunch toes toward heel. Wake up arch control and foot intrinsics. Right foot first." },
+    { step: 2, name: "Short-Foot Exercise", dose: "2 × 20–30 sec", note: "Keep heel, big-toe base and little-toe base touching the floor. Gently shorten the foot to create slight arch tension, without curling the toes or forcing the arch high. Right foot first." },
     { step: 3, name: "Tibialis Raises", dose: "2 × 10–15 reps", note: "Lift forefoot, 2-sec hold. Prep shin/ankle control and reduce pronation collapse." },
     { step: 4, name: "Ankle CARs", dose: "5 each direction/side", note: "Slow full circles, max ROM. Controlled ankle mobility and joint awareness." },
     { step: 5, name: "Single-Leg Calf Raise", dose: "1 × 10/side", note: "Right side first. Activate calf and posterior tibial system before loading." },
@@ -218,6 +301,14 @@ export const AB_SESSIONS: Record<"A" | "B", Session> = {
 export const SESSIONS: Record<SessionKey, Session> = {
   A: AB_SESSIONS.A,
   B: AB_SESSIONS.B,
+  // Her PT plan's gym block (2026-12-10), as a session she can start on its
+  // own; the four rotating workouts lead with the same lifts.
+  P1: {
+    label: "PT Strength",
+    subtitle: "Left knee extension · left leg press · hamstrings · hips · row · shoulders",
+    exercises: [AB_WARMUP, ...PT_GYM],
+    cooldown: [],
+  },
   // ─── Phase 5: strength restart (archived Nov 10, 2026) ──────────────────────
   // One workout, done on both gym days. The row and leg curl deliberately reuse
   // their Phase 4 ids (u1_row, l1_leg_curl): same machines, so the logged history
@@ -390,7 +481,7 @@ SESSIONS.S1.exercises = SESSIONS.R1.exercises
   .map((e) => ({ ...e }));
 SESSIONS.S1.cooldown = [...SESSIONS.R1.cooldown];
 
-export const SESSION_ORDER: SessionKey[] = ["A", "B", "R1", "S1", "H1", "L1", "U1", "C1", "L2", "U2", "G1"];
+export const SESSION_ORDER: SessionKey[] = ["A", "B", "P1", "R1", "S1", "H1", "L1", "U1", "C1", "L2", "U2", "G1"];
 
 /**
  * The sessions this phase actually trains. Everything else in SESSIONS stays so
@@ -430,8 +521,9 @@ export const ROLLING_TARGETS = {
   strength: 2,
   // No easy-aerobic target: Hannah removed it on 2026-11-12. Aerobic work is
   // counted on the week card, not measured against a quota.
-  /** Run progressions per week. Zero = no quota, not "no running": she put
-   *  running back in on 2026-11-18, and runs are planned by the coach. */
+  /** Run progressions per week. Zero = no quota. Running went back in on
+   *  2026-11-18 and on hold again with her PT plan on 2026-12-10, until the
+   *  right ankle is assessed; src/lib/holds.ts says which. */
   run: 0,
   /** Complete physical recovery days per week — exactly one. */
   recovery: 1,
@@ -443,7 +535,7 @@ export const ROLLING_TARGETS = {
 
 /** One-paragraph description of this phase's model, for the coach. */
 export const PHASE_MODEL_SUMMARY =
-  "Full-body A/B: alternate Workout A and Workout B, two strength sessions a week, at least 48 hours apart, ~45–60 minutes. The first four lifts are the core session; the last two are optional. Weights are first-session trial ranges. H1 is the home fallback — it counts toward the two weekly sessions but never advances progression. Running is back in (her decision, Nov 18, 2026).";
+  "Full-body A/B: alternate Workout A and Workout B, two strength sessions a week, at least 48 hours apart, ~45–60 minutes. The first four lifts are the core session; the last two are optional. Weights are first-session trial ranges. H1 is the home fallback — it counts toward the two weekly sessions but never advances progression. Running is on hold until her right ankle is assessed (January 2027), from her PT plan (2026-12-10).";
 
 /** Sequencing rules the coach applies when recommending the next session. */
 export const ROLLING_RULES: string[] = [
@@ -453,8 +545,8 @@ export const ROLLING_RULES: string[] = [
   "Planned and completed weights stay distinct. A machine weight never transfers to different equipment without recalibrating. Barbell weights are total; dumbbell weights are per hand.",
   "Working-set counts stay as written for the first two weeks. Progress a lift by the smallest practical weight step only after the top of its rep range at ~2–3 reps in reserve across two exposures, with no worse symptoms — and for lower-body lifts, a same or steadier next-morning stairs answer. She confirms every change. No training to failure, no automatic extra sets.",
   "If even a light leg-press warm-up feels unreliable, she skips it and records why.",
-  "No loaded step-downs or single-leg pressing in this plan. No overhead pressing while end-range shoulder pain persists; press in comfortable ranges, swap the pulldown for a seated row if reaching overhead hurts, and pressing may be omitted if grip and range changes don't make it comfortable.",
-  "The stair stepper and loaded step-downs stay out while ordinary stair descent still feels shaky. Running is back in (her decision, Nov 18, 2026).",
+  "No loaded step-downs. Single-leg pressing is the left leg only, from her PT plan (2026-12-10). No overhead pressing while end-range shoulder pain persists; press in comfortable ranges, swap the pulldown for a seated row if reaching overhead hurts, and pressing may be omitted if grip and range changes don't make it comfortable.",
+  "The stair stepper and loaded step-downs stay out while ordinary stair descent still feels shaky. Running and jumping are on hold until her right ankle is assessed (January 2027), from her PT plan (2026-12-10).",
   "H1 (home fallback) counts once toward the weekly two and never advances progression.",
 ];
 

@@ -2,13 +2,20 @@
 // (2026-11-23). She asked for more than two strength circuits and for the app
 // to come up with something new; she left the choice of lifts to me.
 //
-// Every workout covers the same jobs (legs, hinge, push, row, pull-down, calf
-// and arch, trunk), each filled by a different lift from her library, so A, B,
-// C and D differ while all of them train everything. Picks shift every two
-// weeks of the block, and a lift that has stalled (same top set two sessions
-// running) hands its place to the next one in its job. The leg press stays in
-// every workout: the knee rebuild and its stairs gate run through it. Nothing
-// on hold in her sheet is in the pools. Pure, so it can be tested.
+// Since 2026-12-10 every workout leads with her PT plan's gym work, the same
+// lifts in its order each time (rehab moves on repeating them): left
+// single-leg knee extension, left single-leg leg press, hamstring curl, hip
+// abduction, a seated row, side-lying external rotation and serratus punches.
+// Those are core, what stays when she's short on time: 20 to 30 minutes, as
+// her plan says. Her own full-body work follows, optional: a press, a hip
+// lift and trunk work, each job filled by a different lift in A, B, C and D.
+// Picks shift every two weeks of the block, and a lift that has stalled (same
+// top set three sessions running) hands its place to the next in its job.
+// Nothing on hold (src/lib/holds.ts) is in the pools. The two-leg leg press,
+// calf raises, banded inversion and overhead pulling came out: the PT plan
+// presses the left leg alone, holds calf raises and resisted inversion until
+// the ankle is assessed, and keeps the shoulders below their painful overhead
+// range. Pure, so it can be tested.
 
 import type { PlannedDay, PlannedLift } from "@/lib/week-plan";
 
@@ -21,64 +28,46 @@ type Slot = {
   sets: number;
   reps: Record<string, string> | string;
   core: boolean;
+  /** Where a lift she has never logged starts, when "pick after a warm-up
+   *  set" says too little. */
+  start?: string;
 };
 
-// The jobs and who can fill them (her library, 2026-11-23). Claude's choice,
-// left to Claude by her ("that's not something I feel qualified to decide").
+// The jobs and who can fill them. The PT lifts are hers (her PT plan); the
+// rest, Claude's choice, left to Claude by her ("that's not something I feel
+// qualified to decide").
 export const SLOTS: Slot[] = [
   { job: "Warm-up", pool: ["r1_warmup"], sets: 1, reps: "5 min", core: true },
-  {
-    job: "Knee prep",
-    pool: ["r1_tke"],
-    sets: 1,
-    reps: "10, left only",
-    core: true,
-  },
-  { job: "Legs", pool: ["l1_leg_press"], sets: 2, reps: "8–10", core: true },
-  {
-    job: "Hinge",
-    pool: ["l2_rdl", "l2_hip_thrust", "l1_leg_curl", "l2_glute_brdg"],
-    sets: 2,
-    reps: { l2_rdl: "8", l1_leg_curl: "10–12", default: "8–12" },
-    core: true,
-  },
+  { job: "Left quad", pool: ["p1_knee_ext_l"], sets: 3, reps: "8–12", core: true },
+  { job: "Left leg press", pool: ["p1_leg_press_l"], sets: 2, reps: "8–10", core: true },
+  { job: "Hamstrings", pool: ["l1_leg_curl"], sets: 2, reps: "10–12", core: true },
+  { job: "Hips", pool: ["c1_hip_abd"], sets: 2, reps: "12–15", core: true },
+  { job: "Row", pool: ["u1_row", "u2_row"], sets: 2, reps: "12", core: true },
+  { job: "Shoulder", pool: ["p1_side_er"], sets: 2, reps: "12 per side", core: true },
+  { job: "Shoulder blades", pool: ["p1_serratus"], sets: 2, reps: "12", core: true, start: "No weight" },
   {
     job: "Push",
-    pool: ["u1_bench", "r1_db_bench", "u2_chest"],
+    pool: ["r1_db_bench", "u1_bench", "u2_chest"],
     sets: 2,
     reps: { u1_bench: "6–8", default: "8–12" },
-    core: true,
+    core: false,
   },
   {
-    job: "Row",
-    pool: ["u1_row", "u2_row", "u1_face_pull"],
+    job: "Hip lift",
+    pool: ["l2_hip_thrust", "l2_rdl", "l2_glute_brdg"],
     sets: 2,
-    reps: { u1_face_pull: "15–20", default: "10–12" },
-    core: true,
-  },
-  {
-    job: "Pull",
-    pool: ["u1_pullup", "u2_lat_pull"],
-    sets: 2,
-    reps: { u1_pullup: "4–6", default: "10–12" },
-    core: true,
-  },
-  {
-    job: "Calf and arch",
-    pool: ["l1_calf_raise", "l2_calf", "l2_tib", "l1_pt_band"],
-    sets: 2,
-    reps: { l2_tib: "15–20", l1_pt_band: "15", default: "10–15" },
-    core: true,
+    reps: { l2_rdl: "8", default: "8–12" },
+    core: false,
   },
   {
     job: "Trunk",
     pool: [
       "l2_dead_bug",
       "l1_pallof",
-      "c1_side_plank",
       "c1_bird_dog",
-      "u1_llr",
       "c1_rev_crunch",
+      "u1_llr",
+      "c1_side_plank",
     ],
     sets: 1,
     reps: {
@@ -93,6 +82,10 @@ export const SLOTS: Slot[] = [
     core: false,
   },
 ];
+
+/** Planned length of a workout: the PT block (about 30 minutes with the
+ *  warm-up) and the optional lifts after it. */
+export const WORKOUT_MINUTES = 45;
 
 /** What the generator needs to know about a lift. */
 export type LiftInfo = {
@@ -180,7 +173,7 @@ export function buildWorkout(
       name: info.name,
       sets: slot.sets,
       reps: repsFor(slot, id),
-      target: targetFor(info, today),
+      target: !info.lastDate && !info.target && slot.start ? slot.start : targetFor(info, today),
       core: slot.core,
       ...(pool.length > 1 && (isNew || pick !== (i + shift) % pool.length)
         ? {
@@ -212,7 +205,7 @@ export function workoutDay(
     date,
     discipline: "strength",
     title: w.title,
-    minutes: 55,
+    minutes: WORKOUT_MINUTES,
     lifts: w.lifts,
   };
 }

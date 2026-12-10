@@ -482,6 +482,10 @@ export function checkBlock(block: BlockDraft, ctx: CheckContext): Problem[] {
   } else {
     const noMinutes = block.running.findIndex((r) => !/\bmin/i.test(r) && !/\bno run|none\b/i.test(r));
     if (noMinutes >= 0) add("running", `Running, week ${noMinutes + 1}: give it in minutes (time on feet), with miles only as a guide.`);
+    // Running on hold in her sheet: every week's line says none.
+    const runHold = holds.find((h) => h.re.test("run"));
+    const planned = runHold ? block.running.findIndex((r) => /\bmin/i.test(r) && !/\bno run|none\b/i.test(r)) : -1;
+    if (runHold && planned >= 0) add("hold", `Running, week ${planned + 1}: ${runHold.label} is on hold in her sheet (${runHold.reason}). Say "None" for each week.`);
   }
   if (!Array.isArray(block.aerobic) || block.aerobic.length !== weeks || block.aerobic.some((r) => !r?.trim())) {
     add("aerobic", `Give aerobic work that isn't running one line for each of the ${weeks} weeks: what, how long, how hard.`);
@@ -593,7 +597,11 @@ export function checkWeek(draft: WeekDraft, ctx: CheckContext): Problem[] {
     if ((day.discipline === "run" || isAerobic) && day.detail?.trim() && !EFFORT.test(`${day.detail} ${day.title}`)) {
       add("effort", `${where}: say how hard, as an effort out of 10. "Easy" alone isn't a target.`);
     }
-    if (isAerobic && (day.minutes ?? 0) < EASY_SESSION_MIN) {
+    // The athlete-sized rule is for an easy day: an aerobic session that is the
+    // day's training. A short swim after lifting is part of a gym visit (her
+    // priorities, 2026-12-10: "a short swim, lifting, sauna").
+    const alone = (byDate.get(day.date) ?? []).length === 1;
+    if (isAerobic && alone && (day.minutes ?? 0) < EASY_SESSION_MIN) {
       add("volume", `${where}: ${day.minutes ?? 0} minutes. She's an athlete; an easy aerobic day is a real session, ${EASY_SESSION_MIN} minutes or more.`);
     }
     if (day.discipline === "run" && !day.minutes) add("minutes", `${where}: give the run in minutes (time on feet).`);
@@ -1010,6 +1018,8 @@ type PromptInput = {
   strengthPerWeek: number;
   exposures: number;
   week?: WeekShape | null;
+  /** Running is on hold in her sheet (src/lib/holds.ts). */
+  runningHeld?: boolean;
 };
 
 const READ_RECORD = [
@@ -1032,17 +1042,19 @@ function dayRules(input: PromptInput): string[] {
       : `- ${input.strengthPerWeek} strength sessions per Monday–Sunday week, counting what she has already logged this week.`,
     "- Every run and every aerobic activity day says how hard, as an effort out of 10. \"Easy\" alone is not a target. Runs are given in minutes. Don't set a heart-rate number: her zones aren't on record, and a made-up ceiling (150) was far too low for her. You may cite her own averages from the record as a reference.",
     "- She is an athlete training to become a better one, the way Purple Patch trained her. An easy day is a real aerobic session at low effort, 45 to 90 minutes. There is one full rest day a week; every other day carries training. Recovery means low effort, not low volume.",
-    "- Her sheet's joint issues are the left knee and the right posterior tibial tendon (related to the knee and to her very flat feet). Plan around both: calf and arch work belongs, and impact and running volume rise with both in mind.",
+    "- Her sheet's joint issues, from her PT plan (2026-12-10): the left quad is being rebuilt, with the left single-leg knee extension as the priority lift and the left single-leg leg press beside it; the right ankle swells and is tender over the bone, so until it is assessed in January 2027 it is loaded only by seated foot work (a posterior tibial tendon problem is not confirmed: don't call it one); the shoulders train below their painful overhead range. What is on hold is listed with her sheet.",
     "- Set counts stay as her plan writes them. An added set is hers to confirm: propose it in your note.",
     "- Raise one thing at a time. A run going longer and a lower-body load going up do not land on consecutive days.",
     "- Mark the sessions the week is built around as key. The others support them.",
     "- Each entry says in one line why it sits on that day. Count the days before you write it: it has to be true of the calendar.",
     "- A strength session lists its lifts in the order she should do them, with sets, reps and a target. Each main lift appears at or below its block target for that week. Mark the lifts that stay when she is short on time as core.",
-    "- A run that is longer than the last one says, on that day, what decides it: the last run's next-morning knee and ankle scores (0–10, in the run log) and what to do if they aren't clean. The stairs answer belongs to strength days.",
+    input.runningHeld
+      ? "- Running is on hold until her right ankle is assessed: no run days. Her aerobic work is swimming, pain-free cycling, walking and dance."
+      : "- A run that is longer than the last one says, on that day, what decides it: the last run's next-morning knee and ankle scores (0–10, in the run log) and what to do if they aren't clean. The stairs answer belongs to strength days.",
     "- Cite her record exactly: dates, loads and reps as logged. A set that went past the prescribed reps is not a load that was too heavy.",
     "- A core lift gets a stand-in for when the equipment is taken: the same job on a different implement or machine, matched in effort and no harder than the lift it replaces (a hip thrust's stand-in is another hip-extension lift), never the same movement. The stand-in for an assisted pull-up is the lat pulldown; say to use the seated row instead if reaching overhead hurts.",
     "- A lift gets a one-line reason the first time it appears and whenever its dose changes, from her record: why this lift, why here, or why this load. Leave it off when there is nothing new to say. A reason that only names the muscle teaches her nothing.",
-    "- Care (ankle work, knee PT, run prep and cool-down) goes on the day where it does a job, by name from her care shelf. Don't list a drill as a lift when the care routine that day already has it.",
+    "- Care (knee, foot and shoulder work, run prep and cool-down) goes on the day where it does a job, by name from her care shelf. Her daily PT routine is on Today every day already: don't attach it to a day. Don't list a drill as a lift when the care routine that day already has it.",
     "- Nothing about food, protein, fuelling or hydration.",
   ];
 }
@@ -1075,7 +1087,9 @@ export function weekPrompt(input: PromptInput): string {
     `- Three to five weeks starting Monday ${input.blockStart}, with one aim she can measure at the end.`,
     `- Name the main lifts the block is measured by and give each a target for every week. Her plan steps a lift only after ${input.exposures} sessions at a load with the top of the rep range reached and 2–3 reps left, and she confirms each step. A lift done once a week therefore holds a load ${input.exposures} weeks before it moves. A leg lift's rise also waits on the stairs answer, so write that gate. By the last week, the block should look different from the first.`,
     "- Decide what changes from the current plan: a lift swapped, promoted from optional, added, or dropped. Your last review named changes. Make each one here, or say in the block's changes why not.",
-    "- Give running one line for each week in minutes (time on feet), with an effort target. Running is back in. Build from her recent runs and next-morning scores, and progress by time on feet and how the knee answers the next morning.",
+    input.runningHeld
+      ? '- Running is on hold until her right ankle is assessed (January 2027). Give running one line for each week that says so: "None: on hold until the ankle is assessed."'
+      : "- Give running one line for each week in minutes (time on feet), with an effort target. Running is back in. Build from her recent runs and next-morning scores, and progress by time on feet and how the knee answers the next morning.",
     `- Give aerobic work that isn't running one line for each week: what, how long, how hard (effort out of 10). Build it from the activities she named as hers (cycling, swimming, rowing, walking, hiking are the aerobic ones), every week. ${input.week?.countsAs ? "Dance, climbing, Tabata and CrossFit are hers too, and she has said where they sit in her week (below, with her week). Use them where they serve the block." : "Dance, climbing, Tabata and CrossFit are hers too: place them where she would do them."} Tabata, CrossFit and long dance sessions are leg load and impact next to runs and leg days.`,
     "- Give every loaded main lift a line in the block, A's as well as B's.",
     `- Use lifts from her library by id so her history stays attached. A lift she has never logged goes in without an id, at most ${input.maxNew} of those.`,

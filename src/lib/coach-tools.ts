@@ -1,3 +1,4 @@
+import { runningOnHold } from "@/lib/holds";
 import { sleepUntracked, trackedSleep } from "@/lib/sleep";
 import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import { daysAgoISO, todayISO } from "@/lib/day";
@@ -342,14 +343,16 @@ const getProgram = betaTool({
         `ROLLING MODEL (no fixed weekdays — recommend the next session from the rotation + how she's recovering)`,
         ``,
         `Current plan: ${plan.name}. ${plan.config.progression.mode === "ladder" ? PHASE_MODEL_SUMMARY : ""}`,
-        `Strength rotation: ${plan.config.sequence.join(" → ")}. Current sessions: ${planSessions(plan.config).join(", ")}${plan.config.shortCoreOnly ? " (short version = the next workout's core lifts only)" : ""}. Other sessions (${SESSION_ORDER.filter((k) => !planSessions(plan.config).includes(k)).join(", ")}) are earlier plans' — kept for history only; don't prescribe them unless she asks to go back to that plan.`,
+        `Strength rotation: ${plan.config.sequence.join(" → ")}. Current sessions: ${planSessions(plan.config).join(", ")}${plan.config.shortCoreOnly ? " (short version = the next workout's core lifts only)" : ""}. ${planSessions(plan.config).includes("P1") ? "" : "P1 (PT Strength) is her PT plan's gym block (2026-12-10); the rotating workouts lead with its lifts. "}Other sessions (${SESSION_ORDER.filter((k) => k !== "P1" && !planSessions(plan.config).includes(k)).join(", ")}) are earlier plans' — kept for history only; don't prescribe them unless she asks to go back to that plan.`,
         ``,
         `Weekly targets — these are RATES PER WEEK, not a count for any fixed window. Scale them yourself to whatever span you're judging:`,
         `  • ${t.strength} strength sessions/week, at least ${t.minHoursBetweenStrength} hours apart`,
         `  • Easy aerobic work: counted, no weekly target`,
-        t.run === 0
-          ? `  • Running: back in (her decision, Nov 18, 2026). No weekly quota; plan runs from her run history and next-morning scores`
-          : `  • ${t.run} run progression/week`,
+        runningOnHold()
+          ? `  • Running: on hold until her right ankle is assessed (January 2027), from her PT plan (2026-12-10). Her aerobic work is swimming, pain-free cycling, walking and dance`
+          : t.run === 0
+            ? `  • Running: back in (her decision, Nov 18, 2026). No weekly quota; plan runs from her run history and next-morning scores`
+            : `  • ${t.run} run progression/week`,
         `  • ${t.recovery} complete recovery day/week — one, not two; more than one full rest day reads as under-training, not extra recovery. PT/joint-prep throughout`,
         ``,
         `Judging pace: count what she ACTUALLY logged over the span you care about (query_logs) and compare to the weekly rate scaled to that span. Example: ${t.strength}/week is about ${Math.round((t.strength * 10) / 7)} across 10 days, so ${Math.round((t.strength * 10) / 7)} strength sessions in 10 days is on pace — NOT "over." Never read a target as a raw count against a mismatched window.`,

@@ -3,6 +3,7 @@ import { ACTIVITIES, HER_ACTIVITIES, activitiesText, careNames, careShelf, careT
 import { HAIKU, SONNET, runCoach, type CoachRun } from "@/lib/coach-run";
 import { COACH_REVIEW_TOOLS } from "@/lib/coach-tools";
 import { daysAgoISO, todayISO } from "@/lib/day";
+import { holdsText, runningOnHold } from "@/lib/holds";
 import { buildLibrary, libraryText } from "@/lib/library";
 import { sessionModeOf } from "@/lib/log-view";
 import { getActivePlanConfig, getResolvedProgram } from "@/lib/program-server";
@@ -56,22 +57,9 @@ export type WeekResult = {
   run: CoachRun;
 };
 
-// DRAFT holds, taken from her profile's knee constraint and the current plan's
-// own design notes. They belong in her sheet, where she can change them; they
-// live here until that exists. Running came off this list on 2026-11-18, by
-// her decision. (Moved from scripts/week-dry-run.ts so the app's rewrites use
-// the same list.)
-export const SHEET_HOLDS: Hold[] = [
-  { label: "The stair stepper", pattern: "stair.?(stepper|master|climber|mill)", reason: "out while ordinary stair descent still feels shaky" },
-  { label: "Loaded step-downs", pattern: "step.?downs?", reason: "out while ordinary stair descent still feels shaky" },
-  { label: "Single-leg pressing", pattern: "single.?leg (leg )?press", reason: "the current plan keeps leg pressing on both legs for the left quad" },
-  { label: "Overhead pressing", pattern: "overhead press|\\bohp\\b|shoulder press|military press", reason: "the current plan has no overhead pressing while the shoulder is a question" },
-];
-
-export function holdsText(holds: Hold[]): string {
-  if (!holds.length) return "HER SHEET, ON HOLD: nothing.";
-  return ["HER SHEET, ON HOLD (the check refuses a plan that includes any of these):", ...holds.map((h) => `- ${h.label}: ${h.reason}`)].join("\n");
-}
+// The holds live in src/lib/holds.ts (pure, so the workouts and the care shelf
+// read the same list); re-exported here for the scripts and the rewrites.
+export { SHEET_HOLDS, holdsText } from "@/lib/holds";
 
 type Loaded = { ctx: CheckContext; extra: string };
 
@@ -131,7 +119,7 @@ async function load(input: { from: string; to: string; holds: Hold[]; maxNewLift
     .map((r) => r.logged_at)
     .sort();
   const lastStrength = strengthDates[strengthDates.length - 1] ?? null;
-  const { routines } = careShelf();
+  const { routines } = careShelf(input.holds);
 
   const ctx: CheckContext = {
     from: input.from,
@@ -143,7 +131,7 @@ async function load(input: { from: string; to: string; holds: Hold[]; maxNewLift
     stairsOk: stairs === "same" || stairs === "steadier",
     library: facts,
     activities: ACTIVITIES.map((a) => a.name),
-    care: careNames(),
+    care: careNames(input.holds),
     maxNewLifts: input.maxNewLifts ?? 2,
     block: null,
     strengthPerWeek: config.schedule.strengthPerWeek,
@@ -160,12 +148,18 @@ async function load(input: { from: string; to: string; holds: Hold[]; maxNewLift
   const review = reviewRes.data?.[0];
   const extra = [
     holdsText(input.holds),
-    review?.content ? `YOUR LAST REVIEW OF THE CURRENT PLAN (${review.brief_date}). Where it says running is out, that has changed: she has since put running back in.\n${review.content}` : "",
+    review?.content
+      ? `YOUR LAST REVIEW OF THE CURRENT PLAN (${review.brief_date}). ${
+          runningOnHold(input.holds)
+            ? "Since then her PT plan (2026-12-10) has put running on hold until her right ankle is assessed, and added left single-leg knee extensions and leg presses; where the review differs, her PT plan stands."
+            : "Where it says running is out, that has changed: she has since put running back in."
+        }\n${review.content}`
+      : "",
     runsText(logs, watch),
     activityText(logs, watch, daysAgoISO(90)),
     libraryText(library),
     activitiesText(),
-    careText(),
+    careText(input.holds),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -251,6 +245,7 @@ export async function writeWeek(input: { from: string; to: string; holds: Hold[]
       strengthPerWeek: ctx.strengthPerWeek,
       exposures: ctx.exposures,
       week: ctx.week,
+      runningHeld: runningOnHold(ctx.holds),
     }),
     extraContext: extra,
   });
@@ -342,6 +337,7 @@ export async function rewriteDays(input: {
       strengthPerWeek: ctx.strengthPerWeek,
       exposures: ctx.exposures,
       week: ctx.week,
+      runningHeld: runningOnHold(ctx.holds),
       what: input.what,
       planned: weekText({ days: input.planned, changes: [], note: "" }),
       done: doneText(input.week),

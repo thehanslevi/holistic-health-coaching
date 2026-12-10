@@ -371,7 +371,7 @@ export function planSessions(c: PlanConfig): SessionKey[] {
 
 /** Every key that counts as a strength session for the weekly floor. Earlier
  *  phases' gym days still count as full strength sessions. */
-export const STRENGTH_SESSION_KEYS: SessionKey[] = ["A", "B", "R1", "S1", "H1", "L1", "U1", "L2", "U2", "G1"];
+export const STRENGTH_SESSION_KEYS: SessionKey[] = ["A", "B", "P1", "R1", "S1", "H1", "L1", "U1", "L2", "U2", "G1"];
 
 /**
  * Phase 6 — full-body A/B (Nov 10, 2026). Alternate A → B, two a week, 48h+
