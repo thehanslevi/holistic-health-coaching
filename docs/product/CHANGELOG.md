@@ -3,7 +3,7 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
-## 2026-12-10 · v7.6 — The week stops counting against her; walks count (NOT LIVE)
+## 2026-12-10 · v7.6 — The week stops counting against her; walks count (LIVE 12-10)
 
 Hannah, Dec 10, on Today's week card: "it's discouraged when it has workouts
 crossed out and just says 'missed' a lot if my schedule gets thrown off, and
