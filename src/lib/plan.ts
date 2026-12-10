@@ -285,7 +285,8 @@ function countsAsOf(raw: unknown): WeekCountsAs | null {
 export function weekTargetsLine(w: WeekTargets | null | undefined): string {
   if (!w) return "not set";
   const swim = w.swim[0] === w.swim[1] ? `${w.swim[0]}` : `${w.swim[0]}–${w.swim[1]}`;
-  return `${w.runs} runs, ${w.bike} rides (one ${w.longBikeMin}+ min), ${swim} swims, ${w.restDays} rest, ${w.hours[0]}–${w.hours[1]} h`;
+  const rides = `${w.bike} ride${w.bike === 1 ? "" : "s"}${w.bike && w.longBikeMin > 0 ? ` (${w.bike === 1 ? "" : "one "}${w.longBikeMin}+ min)` : ""}`;
+  return `${w.runs} run${w.runs === 1 ? "" : "s"}, ${rides}, ${swim} swims, ${w.restDays} rest, ${w.hours[0]}–${w.hours[1]} h`;
 }
 
 function weekDiff(b: WeekTargets | null | undefined, a: WeekTargets | null | undefined): string[] {

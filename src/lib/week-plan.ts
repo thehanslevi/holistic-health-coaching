@@ -189,7 +189,8 @@ const orList = (names: string[]) => (names.length < 2 ? names.join("") : `${name
 
 export function weekShapeText(w: WeekShape, strengthPerWeek: number): string {
   const swim = w.swim[0] === w.swim[1] ? `${w.swim[0]}` : `${w.swim[0]} to ${w.swim[1]}`;
-  const base = `${strengthPerWeek} strength sessions, ${w.runs} runs, ${w.bike} rides (one of them ${w.longBikeMin} minutes or more), ${swim} swim${w.swim[1] === 1 ? "" : "s"}, ${w.restDays} rest day${w.restDays === 1 ? "" : "s"}, ${w.hours[0]} to ${w.hours[1]} hours in all`;
+  const rides = `${w.bike} ride${w.bike === 1 ? "" : "s"}${w.bike && w.longBikeMin > 0 ? ` (${w.bike === 1 ? "" : "one of them "}${w.longBikeMin} minutes or more)` : ""}`;
+  const base = `${strengthPerWeek} strength sessions, ${w.runs ? `${w.runs} run${w.runs === 1 ? "" : "s"}` : "no runs"}, ${rides}, ${swim} swim${w.swim[1] === 1 ? "" : "s"}, ${w.restDays} rest day${w.restDays === 1 ? "" : "s"}, ${w.hours[0]} to ${w.hours[1]} hours in all`;
   const c = w.countsAs;
   if (!c) return base;
   const more = [

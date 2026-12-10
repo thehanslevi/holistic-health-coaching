@@ -2,6 +2,25 @@
 
 Decisions that shape the product, with the reason. Newest first.
 
+## 2026-12-10 (her PT plan)
+
+- **Her PT plan leads, from her paste.** Three priorities: rebuild the left
+  quadriceps, improve right-foot stability without aggravating the swollen
+  ankle, strengthen the shoulders below the painful overhead range. Daily
+  exercises are kept apart from heavier strengthening that needs recovery.
+- **Running is on hold again**, with jumping, the stair stepper, standing or
+  heavy calf raises and aggressive resisted inversion, until the right ankle
+  is assessed (January 2027). This replaces "Running is back in" (Nov 18).
+  Dance stays.
+- **Posterior tibial tendinopathy is not a confirmed diagnosis.** The coach
+  doesn't call it one; the ankle is loaded only by seated, low-load foot work.
+- **The left leg presses alone.** Single-leg pressing is off the hold list;
+  the left single-leg knee extension is the priority lift.
+- **Daily PT is offered, never policed.** A day without ticks is no value,
+  not a zero.
+- **Overhead pulling is out of the rotation for now** (Claude's call, from
+  "below the painful overhead range"), not on hold: her sheet doesn't say it.
+
 ## 2026-11-18 (API spend)
 
 - **The coach's morning brief is gone.** Her words: "that's absurd cost and

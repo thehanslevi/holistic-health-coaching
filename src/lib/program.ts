@@ -170,7 +170,7 @@ export const PT_GYM: Exercise[] = [
     note: "Seated hip-abduction machine. Improve hip and pelvic stability." },
   { id: "u1_row", name: "Seated Machine Row", sets: 2, reps: "12 reps", target: "75–85 lb", tier: "A", rest: "60–90 sec", region: "upper", increment: 5,
     note: "Seated cable/band row. Build shoulder-blade and upper-back strength." },
-  { id: "p1_side_er", name: "Side-Lying Shoulder External Rotation", sets: 2, reps: "12 per side", target: "Light; pick after a warm-up set", tier: "A", rest: "45 sec", side: "each", region: "upper", increment: 1,
+  { id: "p1_side_er", name: "Side-Lying Shoulder External Rotation", sets: 2, reps: "12 per side", target: "Light", tier: "A", rest: "45 sec", side: "each", region: "upper", increment: 1,
     note: "Build rotator cuff strength without overhead movement." },
   { id: "p1_serratus", name: "Supine Serratus Punches", sets: 2, reps: "12 reps", target: "No weight", tier: "A", rest: "45 sec", weighted: false, loadType: "bodyweight", region: "upper",
     note: "Strengthen shoulder-blade control. Lie on your back with both arms pointing toward the ceiling, holding no weight initially. Reach upward a few inches by moving your shoulder blades, then slowly lower." },

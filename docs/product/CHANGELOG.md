@@ -3,6 +3,75 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-12-10 · v7.5 — Her PT plan: a daily routine on Today, PT-led workouts (NOT LIVE)
+
+Hannah, Dec 10: "Want you to review all the related projects I have and update
+the coaching app to reflect all of my most recent priorities. Also, need to
+reincorporate PT and focused muscoloskeletal exercises such as the below", with
+her PT plan: a daily routine (10–15 min), gym additions (2–3 times a week),
+when to load the right ankle, and how it fits her week. Her December, from her
+Daily practice page: the gym 3 times a week (a short swim, lifting, sauna),
+stretch or yoga daily, dance once a week, Sundays off, away about Dec 24 to
+Jan 3, protect bedtime in January.
+
+**Changed:**
+1. **Daily PT checklist on Today**, every day, in her plan's words and order:
+   left knee, right foot, both shoulders, 0/8 done. Cues and the right
+   ankle's stages (start now, add cautiously, hold until assessed) open on
+   request; the optional inward-press isometric can be ticked but isn't one of
+   the 8. Ticks are kept by date in `hrl_recovery.care` (migration 0013) and on
+   the phone until saved; no ticks is no value, not an empty list. The coach's
+   context shows the day's count.
+2. **Gym additions lead every workout.** Session P1 (PT Strength) holds them:
+   left single-leg knee extension 3 × 8–12, left single-leg leg press 2–3 × 8–10,
+   seated hamstring curl, hip-abduction machine, seated row, side-lying
+   external rotation, supine serratus punches. The four rotating workouts open
+   with the same block as their core (the warm-up first), then an optional
+   press, hip lift and trunk lift; 45 minutes. Never-logged lifts start light
+   (serratus: no weight). P1 is also on the Train tab as "PT".
+3. **Holds** live in `src/lib/holds.ts`: running, jumping, the stair stepper,
+   standing or loaded calf raises and resisted inversion until the right ankle
+   is assessed (January 2027); step-downs; overhead pressing. Single-leg
+   pressing came off (the left leg presses alone now). The plan checks, the
+   care shelf, Sunday's copy-forward (held sessions and care aren't copied),
+   the logger (a held lift in an older template is left out and named), the
+   run screen's durability list and the "A run" chip all read it. A run she
+   does anyway still logs from Today.
+4. **Coach text follows the hold**: plan prompts, the program summary and the
+   fallback rules no longer say running is back in; the block designer is told
+   to write "None" for running each week. The joint-issues rule says a
+   posterior tibial tendon problem is not confirmed.
+5. **The care shelf** leads with the daily routine; the knee, ankle and
+   shoulder routines carry its items; the run warm-up and cool-down are off
+   while running is held.
+6. The 45-minute floor for easy sessions applies to an aerobic session alone
+   on its day, so a short swim with lifting passes.
+
+**Claude's calls:** overhead pulling (pulldown, pull-up) out of the rotation,
+from "below the painful overhead range"; the abduction-only machine
+(`c1_hip_abd`) for her plan's hip-abduction machine; the leg press planned at
+2 sets (the logger's add-set button gives the third); rests and the optional
+lifts after the PT block; the card's labels ("Cues", "Right ankle", "Not saved
+to the app yet. Kept on this phone."). "Reset" is from her checklist.
+
+**Waits on Hannah:**
+- Migration 0013. Until it's applied, ticks stay on the phone and the card
+  says they aren't saved.
+- `scripts/apply-pt-plan.ts --write` (no model): her plan's week (no runs, one
+  pain-free ride or dance, 2–3 short swims, Sunday rest, 4–7 h, Mon/Wed/Fri,
+  30–45 min) and notes; her profile's knee, ankle and weekly lines plus a
+  shoulder line and her December; Dec 11–13 as one change with "put it back"
+  (Friday's run becomes her 7:30 park walk, Saturday's Full Body C is rebuilt
+  around the PT lifts, Sunday is rest). The numbers are Claude's draft from
+  her PT plan and December.
+- The next block: this one ends Dec 13.
+- Her private coach prompt (COACH_SYSTEM_PROMPT) isn't in the repo; anything
+  in it about running being back in now disagrees with the plan.
+- The deploy.
+
+**Checked:** tests, typecheck, and lint on the new code. No model calls. The
+live database was only read.
+
 ## 2026-11-23 · v7.4 — Four strength workouts that rotate, no model (LIVE 11-23)
 
 Hannah, Nov 23: "I still want to have more than two options of strength
