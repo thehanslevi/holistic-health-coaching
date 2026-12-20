@@ -13,10 +13,9 @@ test("her PT plan's holds: running, jumping, the stair stepper, calf raises, res
   assert.equal(held("Jump rope"), "Jumping and impact sports");
   assert.equal(held("CrossFit"), "Jumping and impact sports");
   assert.equal(held("Stair stepper"), "The stair stepper");
-  assert.equal(held("Calf Raise"), "Calf raises (standing, single-leg or loaded)");
-  assert.equal(held("Single-Leg Calf Raise"), "Calf raises (standing, single-leg or loaded)");
-  assert.equal(held("Seated / Standing Calf Raise"), "Calf raises (standing, single-leg or loaded)");
-  assert.equal(held("Standing Heel Raise"), "Calf raises (standing, single-leg or loaded)");
+  assert.equal(held("Calf Raise"), "Calf raises (up on one leg, or loaded)");
+  assert.equal(held("Single-Leg Calf Raise"), "Calf raises (up on one leg, or loaded)");
+  assert.equal(held("Seated / Standing Calf Raise"), "Calf raises (up on one leg, or loaded)");
   assert.equal(held("Banded Foot Adduction / Inversion"), "Resisted ankle inversion");
   assert.equal(held("Overhead Press"), "Overhead pressing");
   assert.equal(held("Loaded step-downs"), "Loaded step-downs");
@@ -38,6 +37,10 @@ test("what her PT plan prescribes is not held", () => {
     "Unloaded ankle pumps",
     "Seated inward-press isometrics",
     "Unweighted seated heel raises",
+    // Her Spear exercises, 2026-12-20.
+    "Heel Raises — Down on the Right",
+    "Banded Foot Turn-In — Right",
+    "Side-Lying Hip Lifts",
   ]) {
     assert.equal(held(name), null, name);
   }

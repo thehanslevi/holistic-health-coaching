@@ -47,6 +47,17 @@ test("the care shelf leads with her PT plan's daily routine, once each", () => {
   assert.match(careText(), /- Knee PT circuit: Quad sets, Banded terminal knee extensions/);
 });
 
+test("her Spear changes, 2026-12-20: on the shelf, with how often", () => {
+  const { items } = careShelf();
+  const item = (n: string) => items.find((i) => i.name === n);
+  assert.equal(item("Banded Foot Turn-In")?.dose, "3 × 15 reps, once or twice a day");
+  assert.equal(item("Banded Foot Turn-In")?.area, "ankle");
+  assert.equal(item("Heel Raises — Down on the Right")?.dose, "3 × 12 reps");
+  assert.match(item("Heel Raises — Down on the Right")?.note ?? "", /down on the right over 3 to 5 seconds, on flat floor/);
+  assert.equal(item("Side-Lying Hip Lifts")?.dose, "3 × 10 each side, three days a week");
+  assert.equal(item("Resisted Clamshell")?.dose, "3 × 12 reps", "the others as they were");
+});
+
 test("nothing on hold or waiting on the ankle exam is on the shelf", () => {
   const names = careNames();
   for (const gone of ["Run warm-up", "Run cool-down", "Standing Heel Raise", "Single-Leg Calf Raise", "Seated Calf Raise", "Banded Foot Adduction / Inversion", "Low-Intensity A-Skip", "Walk-to-Jog Build-Up", "Ankle CARs", "Banded Ankle Distraction", "Single-Leg Balance"]) {

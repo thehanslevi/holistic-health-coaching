@@ -3,14 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client";
 import { todayISO } from "@/lib/day";
-import { PT_ANKLE_STAGES, PT_AREA_LABEL, PT_DAILY, PT_DAILY_NOTE, type PtArea } from "@/lib/program";
+import { PT_ANKLE_STAGES, PT_AREA_LABEL, PT_CIRCUIT, PT_DAILY, PT_DAILY_NOTE, spearDose, type PtArea } from "@/lib/program";
 import { CheckRow } from "@/components/ui";
 
 // Her PT plan's daily routine (2026-12-10), ticked off by date. Care is
 // offered, never policed: the ticks are hers, and nothing counts a day without
 // them against her. They are stored in hrl_recovery.care (migration 0013) and
 // kept on the phone too, so a tick survives a dropped connection. The phone's
-// copy is what the card shows; the app's copy fills it in.
+// copy is what the card shows; the app's copy fills it in. Her Spear exercises
+// sit under the daily list (2026-12-20); ticking them is optional and they
+// aren't part of the daily count, since some are a few days a week.
 
 const AREAS: PtArea[] = ["knee", "foot", "shoulder"];
 const DAILY = new Set(PT_DAILY.map((p) => p.key));
@@ -192,6 +194,19 @@ export default function DailyPT() {
               ))}
             </div>
           ))}
+          <div className="mt-3.5">
+            <div className="label !tracking-[0.08em] mb-1.5">Spear</div>
+            {PT_CIRCUIT.map((p) => (
+              <CheckRow
+                key={p.key}
+                checked={done.includes(p.key)}
+                onToggle={() => toggle(p.key)}
+                title={p.name}
+                dose={spearDose(p)}
+                note={cues ? p.note : undefined}
+              />
+            ))}
+          </div>
           <div className="flex gap-5 mt-1">
             <button className={link} onClick={() => setCues(!cues)} aria-pressed={cues}>
               {cues ? "Hide cues" : "Cues"}

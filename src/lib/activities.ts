@@ -1,5 +1,5 @@
 import { SHEET_HOLDS, heldBy } from "@/lib/holds";
-import { EXERCISE_THERAPY, PT_ANKLE_STAGES, PT_CIRCUIT, PT_DAILY, RUN_COOLDOWN_STEPS, RUN_WARMUP, XTRAIN_MODALITIES, type PtArea } from "@/lib/program";
+import { EXERCISE_THERAPY, PT_ANKLE_STAGES, PT_CIRCUIT, PT_DAILY, RUN_COOLDOWN_STEPS, RUN_WARMUP, XTRAIN_MODALITIES, spearDose, type PtArea } from "@/lib/program";
 import type { Hold } from "@/lib/week-plan";
 
 // Everything she does that isn't lifting or running, and the joint work that
@@ -158,7 +158,7 @@ export function careShelf(holds: Hold[] = SHEET_HOLDS): { items: CareItem[]; rou
   // Her PT plan first, in its words.
   for (const e of PT_DAILY) put(e.name, e.dose, e.cue, PT_AREA[e.area]);
   put(PT_ANKLE_STAGES.ifSettled.name, PT_ANKLE_STAGES.ifSettled.dose, PT_ANKLE_STAGES.ifSettled.cue, "ankle");
-  for (const e of PT_CIRCUIT) put(e.name, `${e.sets} × ${e.reps}`, e.note);
+  for (const e of PT_CIRCUIT) put(e.name, spearDose(e), e.note);
   for (const e of EXERCISE_THERAPY) put(e.name, e.duration, e.note);
   for (const e of RUN_WARMUP.steps) put(e.name, e.dose, e.note, areaOf(e.name) === "ankle" ? "ankle" : "run prep");
   for (const e of RUN_WARMUP.ifStiff) put(e.name, e.dose, e.note);

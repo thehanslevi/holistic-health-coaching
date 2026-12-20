@@ -11,6 +11,7 @@ import {
   FUEL_OPTIONS,
   FUEL_TIMING_OPTIONS,
   PT_CIRCUIT,
+  spearDose,
   restRange,
   sessionDuration,
   tierLabel,
@@ -1197,7 +1198,7 @@ export default function SessionLogger({
                 <div className="label !text-[9px] mb-1">PT circuit</div>
                 {PT_CIRCUIT.map((p) => (
                   <div key={p.name} className="text-xs text-muted">
-                    {p.name} — {p.sets}×{p.reps}
+                    {p.name} — {spearDose(p)}
                   </div>
                 ))}
               </div>

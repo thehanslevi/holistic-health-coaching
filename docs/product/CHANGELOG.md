@@ -3,6 +3,36 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
+## 2026-12-20 · v7.7 — Her Spear exercises: band turn-in, heel raises, hip lifts (NOT LIVE)
+
+Hannah, Dec 20: "1. Add: right-side band exercise, foot turned in then let out
+slowly over 5 seconds, 3 × 15, once or twice a day. 2. Change heel raises: keep
+3 × 12, up on both feet and down on the right over 3 to 5 seconds, on flat
+floor. 3. Add: side-lying hip lifts, both sides, 3 × 10, three days a week.
+4. Keep: every other Spear exercise as it is."
+
+**Changed:**
+1. **Her Spear list** (`PT_CIRCUIT` in `src/lib/program.ts`, the logger's "PT
+   circuit"): the heel raise now goes down on the right; the band turn-in and
+   the hip lifts are added, with how often; the hamstring sweep, both
+   clamshells and the left resisted TKE are unchanged.
+2. **Today's Daily PT checklist** lists her Spear exercises under the daily
+   eight, tickable. They don't count toward the eight, since some are a few
+   days a week.
+3. **Holds:** "Calf raises" now holds raises up on one leg or loaded, not her
+   heel raises up on both feet; "Resisted ankle inversion" still holds the
+   gym's banded inversion, and its reason names her band turn-in as hers. Both
+   still wait on the ankle assessment for everything else.
+4. **The coach's care shelf** carries the three, with how often.
+
+**Claude's calls:** the names "Banded Foot Turn-In — Right", "Heel Raises —
+Down on the Right" and "Side-Lying Hip Lifts" (the doses, how often and how are
+hers); showing the Spear list on Today, outside the daily count. Her Dec 10
+"Right ankle" text on Today is unchanged.
+
+**Checked:** 253 tests, typecheck, lint on the changed files (the logger's four
+older errors are unchanged); the card rendered locally. No model calls.
+
 ## 2026-12-10 · v7.6 — The week stops counting against her; walks count (LIVE 12-10)
 
 Hannah, Dec 10, on Today's week card: "it's discouraged when it has workouts

@@ -176,13 +176,33 @@ export const PT_GYM: Exercise[] = [
     note: "Strengthen shoulder-blade control. Lie on your back with both arms pointing toward the ceiling, holding no weight initially. Reach upward a few inches by moving your shoulder blades, then slowly lower." },
 ];
 
-export const PT_CIRCUIT = [
-  { name: "Dynamic Hamstring Sweep", sets: 2, reps: "2 reps", note: "10 ft. Back & forth = 1 rep." },
-  { name: "Resisted Clamshell — Left", sets: 3, reps: "12 reps", note: "5-sec hold at top." },
-  { name: "Resisted Clamshell — Right", sets: 3, reps: "12 reps", note: "5-sec hold at top." },
-  { name: "Standing Heel Raise", sets: 3, reps: "12 reps", note: "Use support if needed." },
-  { name: "Resisted TKE — Left", sets: 3, reps: "12 reps", note: "Full extension, VMO squeeze." },
+/** Her Spear exercises. 2026-12-20, her change: the heel raises go down on the
+ *  right; the right-side band exercise and side-lying hip lifts are added;
+ *  everything else as it was. Names of the new ones are Claude's; doses, how
+ *  often and how are hers. */
+export type SpearItem = {
+  /** Stable key for her ticks (hrl_recovery.care). Never reuse one. */
+  key: string;
+  name: string;
+  sets: number;
+  reps: string;
+  /** How often, where Spear said. */
+  often?: string;
+  note?: string;
+};
+
+export const PT_CIRCUIT: SpearItem[] = [
+  { key: "spear_ham_sweep", name: "Dynamic Hamstring Sweep", sets: 2, reps: "2 reps", note: "10 ft. Back & forth = 1 rep." },
+  { key: "spear_clam_l", name: "Resisted Clamshell — Left", sets: 3, reps: "12 reps", note: "5-sec hold at top." },
+  { key: "spear_clam_r", name: "Resisted Clamshell — Right", sets: 3, reps: "12 reps", note: "5-sec hold at top." },
+  { key: "spear_heel_raise", name: "Heel Raises — Down on the Right", sets: 3, reps: "12 reps", note: "Up on both feet, down on the right over 3 to 5 seconds, on flat floor." },
+  { key: "spear_tke_l", name: "Resisted TKE — Left", sets: 3, reps: "12 reps", note: "Full extension, VMO squeeze." },
+  { key: "spear_turn_in_r", name: "Banded Foot Turn-In — Right", sets: 3, reps: "15 reps", often: "once or twice a day", note: "Foot turned in, then let out slowly over 5 seconds." },
+  { key: "spear_hip_lift", name: "Side-Lying Hip Lifts", sets: 3, reps: "10 each side", often: "three days a week", note: "Both sides." },
 ];
+
+/** "3 × 15, once or twice a day" */
+export const spearDose = (e: SpearItem) => `${e.sets} × ${e.reps}${e.often ? `, ${e.often}` : ""}`;
 
 export const EXERCISE_THERAPY = [
   { name: "Ankle CARs — Right", duration: "60 sec", note: "Slow full circles, max ROM, both directions." },

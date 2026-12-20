@@ -8,7 +8,9 @@
 // single-leg standing calf raises, heavy seated calf raises, jumping, running,
 // stair-stepper workouts and aggressive resisted ankle inversion. The same plan
 // prescribes a left single-leg leg press and a left single-leg knee extension,
-// so single-leg pressing came off this list. They belong in her sheet, where
+// so single-leg pressing came off this list. 2026-12-20, her Spear exercises:
+// heel raises up on both feet and down on the right, and a right-side band
+// turn-in, so neither hold covers those. They belong in her sheet, where
 // she can change them; they live here until that exists.
 //
 // A pattern is matched, case-insensitive, against a lift's name and against a
@@ -28,14 +30,14 @@ export const SHEET_HOLDS: Hold[] = [
   },
   { label: "The stair stepper", pattern: "stair.?(stepper|master|climber|mill)", reason: `${UNTIL_EXAM}; stair descent has also felt shaky` },
   {
-    label: "Calf raises (standing, single-leg or loaded)",
-    pattern: "calf.?raises?|standing heel.?raises?|single.?leg heel.?raises?",
-    reason: `${UNTIL_EXAM}; unweighted seated heel raises come first, once walking is comfortable`,
+    label: "Calf raises (up on one leg, or loaded)",
+    pattern: "calf.?raises?|single.?leg heel.?raises?",
+    reason: `${UNTIL_EXAM}; Spear's heel raises, up on both feet and down on the right on flat floor, are hers (2026-12-20)`,
   },
   {
     label: "Resisted ankle inversion",
     pattern: "inversion|foot adduction",
-    reason: `${UNTIL_EXAM}; an easy seated inward-press hold comes first, if the ankle stays settled`,
+    reason: `${UNTIL_EXAM}; Spear's right-side band turn-in, let out slowly over 5 seconds, is hers (2026-12-20)`,
   },
   { label: "Loaded step-downs", pattern: "step.?downs?", reason: "out while ordinary stair descent still feels shaky" },
   {
