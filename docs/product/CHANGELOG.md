@@ -3,7 +3,7 @@
 What changed, why, and how it was checked. Newest first. Strategy and design
 decisions live in [decisions.md](decisions.md).
 
-## 2026-12-20 · v7.7 — Her Spear exercises: band turn-in, heel raises, hip lifts (NOT LIVE)
+## 2026-12-20 · v7.7 — Her Spear exercises: band turn-in, heel raises, hip lifts (LIVE 12-21)
 
 Hannah, Dec 20: "1. Add: right-side band exercise, foot turned in then let out
 slowly over 5 seconds, 3 × 15, once or twice a day. 2. Change heel raises: keep
