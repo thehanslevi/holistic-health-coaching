@@ -11,7 +11,7 @@ import { CheckRow } from "@/components/ui";
 // them against her. They are stored in hrl_recovery.care (migration 0013) and
 // kept on the phone too, so a tick survives a dropped connection. The phone's
 // copy is what the card shows; the app's copy fills it in. Her Spear exercises
-// sit under the daily list (2026-12-20); ticking them is optional and they
+// sit under the daily list as "PT" (2026-12-20; her name for the section, 12-21); ticking them is optional and they
 // aren't part of the daily count, since some are a few days a week.
 
 const AREAS: PtArea[] = ["knee", "foot", "shoulder"];
@@ -195,7 +195,7 @@ export default function DailyPT() {
             </div>
           ))}
           <div className="mt-3.5">
-            <div className="label !tracking-[0.08em] mb-1.5">Spear</div>
+            <div className="label !tracking-[0.08em] mb-1.5">PT</div>
             {PT_CIRCUIT.map((p) => (
               <CheckRow
                 key={p.key}

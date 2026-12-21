@@ -17,7 +17,7 @@ floor. 3. Add: side-lying hip lifts, both sides, 3 × 10, three days a week.
    the hip lifts are added, with how often; the hamstring sweep, both
    clamshells and the left resisted TKE are unchanged.
 2. **Today's Daily PT checklist** lists her Spear exercises under the daily
-   eight, tickable. They don't count toward the eight, since some are a few
+   eight, tickable, in a section she named "PT" (Dec 21). They don't count toward the eight, since some are a few
    days a week.
 3. **Holds:** "Calf raises" now holds raises up on one leg or loaded, not her
    heel raises up on both feet; "Resisted ankle inversion" still holds the
